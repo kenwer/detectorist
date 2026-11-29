@@ -46,6 +46,7 @@ dist/
 
 # Miscellaneous
 **/*.patch
+models/**/.coreml
 *.log
 .DS_Store
 *.csv
