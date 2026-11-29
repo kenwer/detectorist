@@ -29,22 +29,24 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressDialog,
     QPushButton,
+    QWidget,
 )
 
 from detectorist import __version__, detectorist_app, species_list_controls
 from detectorist.classifier import Classifier
+from detectorist.detection_bands import DETECTION_BORDER_COLOR_RGB
 from detectorist.detection_style import MASK_COLORS
 from detectorist.detector import Detector
 from detectorist.export_dialog import ExportDialog
 from detectorist.export_files import CLASSIFICATION_CSV_NAME, DETECTIONS_CSV_NAME, SETTINGS_JSON_NAME
 from detectorist.export_planner import CropMode
-from detectorist.image_label import DETECTION_BORDER_COLOR_RGB
 from detectorist.image_object import APPLEDOUBLE_MAGIC
 from detectorist.settings import Settings
 from detectorist.structures import Detection, RankedName, Taxonomy
 from detectorist.ui_detectorist_app_gui import Ui_DetectoristAppUI
 from detectorist.utils import contract_user_path, file_manager_name
 from tests.fakes import FakeClassifier, make_images
+from tests.qml_scene import bands, crop_rects, highlighted_boxes
 
 IMAGE_SIZE = (200, 100)
 FISH = Detection((20, 20, 40, 40), 0.9, "Fish")
@@ -177,7 +179,7 @@ def test_folder_without_images_says_so(window, folder, monkeypatch, settings, to
     open_folder(window, folder, monkeypatch)
 
     assert listed(window) == []
-    assert window.ui.image_label.text() == "No supported images found or selected."
+    assert window.ui.placeholder_label.text() == "No supported images found or selected."
     assert not window.ui.export_action.isEnabled()
     assert toasts == []
     assert settings.recent_folders == []
@@ -211,7 +213,6 @@ def test_dragging_only_unsupported_files_is_refused(window, folder):
     notes = folder / "notes.pdf"
     notes.write_text("x")
     assert not drag_enter(window, [notes])
-    assert not drag_enter(window.ui.image_label, [notes])
 
 
 def test_dragging_a_folder_or_an_image_is_accepted(window, folder):
@@ -219,7 +220,13 @@ def test_dragging_a_folder_or_an_image_is_accepted(window, folder):
     assert drag_enter(window, [folder])
     assert drag_enter(window, [folder, image])
     assert drag_enter(window, [image, folder / "notes.pdf"])
-    assert drag_enter(window.ui.image_label, [image])
+
+
+def test_drops_on_the_image_fall_through_to_the_window(window):
+    # Qt hands a drag to the nearest widget under the pointer that accepts drops
+    stack = window.ui.image_stack
+    assert window.acceptDrops()
+    assert not any(widget.acceptDrops() for widget in [stack, *stack.findChildren(QWidget)])
 
 
 def test_dragging_an_image_by_its_windows_short_name_is_accepted(window, folder, monkeypatch):
@@ -247,7 +254,7 @@ def test_dropping_a_folder_without_images_into_an_empty_list_says_so(window, tmp
 
     drop(window, [empty])
 
-    assert window.ui.image_label.text() == "No supported images found or selected."
+    assert window.ui.placeholder_label.text() == "No supported images found or selected."
     assert toasts == []
 
 
@@ -341,7 +348,6 @@ def test_dragging_images_from_more_than_one_folder_is_refused(window, tmp_path):
     assert not drag_enter(window, [cam_a, cam_b])
     assert not drag_enter(window, [a, b])
     assert not drag_enter(window, [cam_a, b])
-    assert not drag_enter(window.ui.image_label, [cam_a, cam_b])
 
 
 def test_dropping_images_from_more_than_one_folder_keeps_the_image_list(window, folder, tmp_path, monkeypatch):
@@ -382,7 +388,7 @@ def test_selected_image_shows_detections_above_the_confidence(qtbot, window, fol
     open_folder(window, folder, monkeypatch)
     qtbot.waitUntil(lambda: object_count(window) == "1")
 
-    assert len(window.ui.image_label.detection_bands) == 1
+    assert len(bands(window.ui.image_view)) == 1
     assert result_rows(window) == [["Fish", "0.90"]]
 
 
@@ -409,7 +415,7 @@ def test_class_filter_restricts_the_shown_detections(qtbot, window, folder, monk
     window.ui.class_filter_combo_box.setCurrentText("Crab")
 
     assert object_count(window) == "1"
-    assert [band.box for band in window.ui.image_label.detection_bands] == [CRAB.box]
+    assert [band.box for band in bands(window.ui.image_view)] == [CRAB.box]
 
 
 def test_selecting_another_image_shows_its_detections(qtbot, window, folder, monkeypatch, detector_factory):
@@ -423,7 +429,7 @@ def test_selecting_another_image_shows_its_detections(qtbot, window, folder, mon
 
     qtbot.waitUntil(lambda: object_count(window) == "0")
     assert window.ui.status_bar.currentMessage() == "b.png"
-    assert window.ui.image_label.detection_bands == []
+    assert bands(window.ui.image_view) == []
 
 
 def test_arrow_keys_move_through_the_list(qtbot, window, folder, monkeypatch):
@@ -464,10 +470,10 @@ def test_controls_a_click_focuses_leave_the_arrow_keys_to_the_list(qtbot, window
     for widget in (ui.detection_confidence_slider, ui.taxon_confidence_slider, ui.padding_slider,
                    ui.rb_crop_all_detected_objects, ui.cb_comp_cam_exposure):
         assert not widget.focusPolicy() & Qt.FocusPolicy.ClickFocus, widget.objectName()
-    assert ui.image_label.focusPolicy() & Qt.FocusPolicy.ClickFocus
+    assert ui.image_view.focusPolicy() & Qt.FocusPolicy.ClickFocus
 
     # Offscreen windows get no keyboard focus, so the key goes to the image label as if it had focus
-    qtbot.keyClick(ui.image_label, Qt.Key.Key_Right)
+    qtbot.keyClick(ui.image_view, Qt.Key.Key_Right)
     assert ui.image_list_view.currentIndex().row() == 1
 
 
@@ -501,8 +507,7 @@ def test_crop_bands_follow_the_crop_mode(qtbot, window, folder, monkeypatch, det
 
     getattr(window.ui, radio_name).setChecked(True)
 
-    assert window.ui.image_label.last_crop_rects == expected
-    assert len(window.ui.image_label.crop_bands) == len(expected)
+    assert crop_rects(window.ui.image_view) == expected
 
 
 @pytest.mark.parametrize("is_segmentation", [True, False])
@@ -527,13 +532,13 @@ def test_show_hide_all_hides_every_enabled_overlay_then_shows_them_again(make_wi
     assert not ui.toggle_masks_action.isChecked()
     assert not ui.toggle_boxes_action.isChecked()
     assert ui.toggle_labels_action.isChecked()
-    assert not ui.image_label._masks_visible
+    assert not ui.image_view._detections._masks_visible
 
     ui.toggle_all_overlays_action.trigger()
 
     assert ui.toggle_masks_action.isChecked()
     assert ui.toggle_boxes_action.isChecked()
-    assert ui.image_label._boxes_visible
+    assert ui.image_view._detections._boxes_visible
 
 
 def test_unreadable_image_reports_an_error(qtbot, window, folder, monkeypatch, toasts):
@@ -545,7 +550,7 @@ def test_unreadable_image_reports_an_error(qtbot, window, folder, monkeypatch, t
     kind, title, text, _kwargs = toasts[0]
     assert (kind, title) == ("error", "Could not process image")
     assert text.startswith("broken.png: ")
-    assert window.ui.image_label.text().startswith("Error: ")
+    assert window.ui.placeholder_label.text().startswith("Error: ")
     assert window.ui.results_table.isHidden()
 
 
@@ -554,7 +559,7 @@ def test_model_that_fails_to_load_is_reported(qtbot, make_window, detector_facto
 
     window = make_window(wait_for_model=False)
 
-    qtbot.waitUntil(lambda: window.ui.image_label.text() == "Error loading model: boom")
+    qtbot.waitUntil(lambda: window.ui.placeholder_label.text() == "Error loading model: boom")
 
 
 def test_without_models_the_dialog_is_offered_and_model_actions_stay_disabled(qtbot, make_window, tmp_path, folder, monkeypatch):
@@ -572,7 +577,7 @@ def test_without_models_the_dialog_is_offered_and_model_actions_stay_disabled(qt
     open_folder(window, folder, monkeypatch)
 
     assert listed(window) == ["a.png"]
-    assert window.ui.image_label.text().startswith("No models available")
+    assert window.ui.placeholder_label.text().startswith("No models available")
     assert not window.ui.export_action.isEnabled()
 
 
@@ -870,7 +875,7 @@ def test_closing_persists_the_controls_and_a_new_window_restores_them(make_windo
 def test_the_shown_overlays_start_as_masks_hidden_and_are_restored_in_a_new_window(make_window, settings):
     first = make_window()
     assert not first.ui.toggle_masks_action.isChecked()
-    assert not first.ui.image_label._masks_visible
+    assert not first.ui.image_view._detections._masks_visible
     assert first.ui.toggle_boxes_action.isChecked()
     assert first.ui.toggle_labels_action.isChecked()
     first.ui.toggle_masks_action.setChecked(True)
@@ -881,11 +886,11 @@ def test_the_shown_overlays_start_as_masks_hidden_and_are_restored_in_a_new_wind
     second = make_window()
 
     assert second.ui.toggle_masks_action.isChecked()
-    assert second.ui.image_label._masks_visible
+    assert second.ui.image_view._detections._masks_visible
     assert not second.ui.toggle_boxes_action.isChecked()
-    assert not second.ui.image_label._boxes_visible
+    assert not second.ui.image_view._detections._boxes_visible
     assert not second.ui.toggle_labels_action.isChecked()
-    assert not second.ui.image_label._labels_visible
+    assert not second.ui.image_view._detections._labels_visible
 
 
 def test_a_saved_union_crop_mode_opens_with_the_default_mode(make_window, settings):
@@ -1115,9 +1120,9 @@ def test_welcome_link_opens_the_recent_folder(make_window, folder, settings):
     make_images(folder, ["a.png"], IMAGE_SIZE)
     settings.add_recent_folder(str(folder))
     window = make_window()
-    assert str(folder) in window.ui.image_label.text()
+    assert str(folder) in window.ui.placeholder_label.text()
 
-    window.ui.image_label.linkActivated.emit(str(folder))
+    window.ui.placeholder_label.linkActivated.emit(str(folder))
 
     assert listed(window) == ["a.png"]
 
@@ -1153,7 +1158,7 @@ def test_removing_the_last_image_returns_to_the_welcome_state(window, folder, mo
     window.ui.remove_selected_images_from_list_action.trigger()
 
     assert listed(window) == []
-    assert "Drop images or a folder with images" in window.ui.image_label.text()
+    assert "Drop images or a folder with images" in window.ui.placeholder_label.text()
     assert not window.ui.clear_image_list_action.isEnabled()
     assert not window.ui.export_action.isEnabled()
 
@@ -1166,7 +1171,7 @@ def test_clear_list_returns_to_the_welcome_state(window, folder, monkeypatch):
     window.ui.clear_image_list_action.trigger()
 
     assert listed(window) == []
-    assert "Drop images or a folder with images" in window.ui.image_label.text()
+    assert "Drop images or a folder with images" in window.ui.placeholder_label.text()
     assert not window.ui.export_action.isEnabled()
     assert not window.ui.remove_selected_images_from_list_action.isEnabled()
     assert object_count(window) == "-"
@@ -1187,13 +1192,38 @@ def test_results_are_only_shown_alongside_an_image(qtbot, window, folder, monkey
 def test_toggling_exposure_correction_after_clear_list_keeps_the_welcome_state(qtbot, window, folder, monkeypatch):
     make_images(folder, ["a.png"], IMAGE_SIZE)
     open_folder(window, folder, monkeypatch)
-    qtbot.waitUntil(lambda: not window.ui.image_label.pixmap().isNull())
+    qtbot.waitUntil(lambda: window.ui.image_view.image is not None)
     window.ui.clear_image_list_action.trigger()
 
     window.ui.cb_comp_cam_exposure.toggle()
 
-    assert window.ui.image_label.pixmap().isNull()
-    assert "Drop images" in window.ui.image_label.text()
+    assert window.ui.image_view.image is None
+    assert "Drop images" in window.ui.placeholder_label.text()
+
+
+def test_zoom_actions_and_indicator_follow_the_shown_image(qtbot, window, folder, monkeypatch):
+    zoom_actions = [window.ui.zoom_in_action, window.ui.zoom_out_action, window.ui.zoom_actual_action,
+                    window.ui.zoom_fit_action]
+    assert not any(action.isEnabled() for action in zoom_actions)
+    assert window.ui.zoom_label.isHidden()
+
+    make_images(folder, ["a.png"], IMAGE_SIZE)
+    open_folder(window, folder, monkeypatch)
+    qtbot.waitUntil(lambda: window.ui.image_view.image is not None)
+
+    assert all(action.isEnabled() for action in zoom_actions)
+    assert not window.ui.zoom_label.isHidden()
+    window.ui.zoom_actual_action.trigger()
+    assert window.ui.zoom_label.text() == "100%"
+    window.ui.zoom_in_action.trigger()
+    assert window.ui.zoom_label.text() == "150%"
+    window.ui.zoom_fit_action.trigger()
+    assert window.ui.image_view.view_transform._fitted
+
+    window.ui.clear_image_list_action.trigger()
+
+    assert not any(action.isEnabled() for action in zoom_actions)
+    assert window.ui.zoom_label.isHidden()
 
 
 def test_copy_filenames_puts_them_on_the_clipboard_in_list_order(window, folder, monkeypatch, toasts):
@@ -1223,7 +1253,7 @@ def test_reveal_shows_the_image_in_the_file_manager(window, folder, monkeypatch,
 
 def labels(window) -> list[str | None]:
     """The label of each detection on the image, None for one the classifier has not named."""
-    return [band.detection_style.label for band in window.ui.image_label.detection_bands]
+    return [band.detection_style.label for band in bands(window.ui.image_view)]
 
 
 def open_with_classifier(qtbot, window, folder, monkeypatch, detector_factory, detections):
@@ -1326,7 +1356,7 @@ def test_best_classification_crop_band_frames_the_deepest_named_detection(qtbot,
     open_for_best_classification(qtbot, window, folder, monkeypatch, detector_factory, classifier_factory)
 
     # FISH is the more confident detection and scores higher at the genus
-    assert window.ui.image_label.last_crop_rects == [QRect(*CRAB.box)]
+    assert crop_rects(window.ui.image_view) == [QRect(*CRAB.box)]
 
 
 def test_best_classification_crop_band_frames_a_detection_reaching_past_the_image_edge(qtbot, species_model, window, folder, monkeypatch, detector_factory, classifier_factory):
@@ -1335,7 +1365,7 @@ def test_best_classification_crop_band_frames_a_detection_reaching_past_the_imag
     open_for_best_classification(qtbot, window, folder, monkeypatch, detector_factory, classifier_factory, edge_crab)
 
     # Moved back inside the image, as the export would crop it
-    assert window.ui.image_label.last_crop_rects == [QRect(140, 50, 60, 40)]
+    assert crop_rects(window.ui.image_view) == [QRect(140, 50, 60, 40)]
 
 
 def test_best_classification_crop_band_follows_the_taxon_confidence(qtbot, species_model, window, folder, monkeypatch, detector_factory, classifier_factory):
@@ -1344,7 +1374,7 @@ def test_best_classification_crop_band_follows_the_taxon_confidence(qtbot, speci
     # Neither species counts any more, and FISH's genus scores higher
     window.ui.taxon_confidence_spin_box.setValue(75)
 
-    assert window.ui.image_label.last_crop_rects == [QRect(*FISH.box)]
+    assert crop_rects(window.ui.image_view) == [QRect(*FISH.box)]
 
 
 def test_best_classification_crop_band_waits_for_the_names(qtbot, species_model, window, folder, monkeypatch, detector_factory, classifier_factory):
@@ -1353,17 +1383,17 @@ def test_best_classification_crop_band_waits_for_the_names(qtbot, species_model,
 
     window.handle_detection_complete(window.current_image_path, [FISH, CRAB], 1.0)
 
-    assert window.ui.image_label.crop_bands == []
+    assert not crop_rects(window.ui.image_view)
     # The detection boxes stay
-    assert len(window.ui.image_label.detection_bands) == 2
+    assert len(bands(window.ui.image_view)) == 2
 
     window.handle_classification_complete(window.current_image_path, taxonomy_by_box, 1.0)
 
-    assert window.ui.image_label.last_crop_rects == [QRect(*CRAB.box)]
+    assert crop_rects(window.ui.image_view) == [QRect(*CRAB.box)]
 
 
 def pending_bands(window) -> list[bool]:
-    return [band.pending for band in window.ui.image_label.detection_bands]
+    return [band.pending for band in bands(window.ui.image_view)]
 
 
 def family_cells(window) -> list[str]:
@@ -1428,7 +1458,7 @@ def test_best_classification_crop_band_falls_back_when_the_classifier_fails_to_l
 
     open_folder(window, folder, monkeypatch)
 
-    qtbot.waitUntil(lambda: window.ui.image_label.last_crop_rects == [QRect(*FISH.box)])
+    qtbot.waitUntil(lambda: crop_rects(window.ui.image_view) == [QRect(*FISH.box)])
 
 
 def test_best_classification_crop_band_without_a_classifier_frames_the_most_confident_detection(qtbot, species_model, window, folder, monkeypatch, detector_factory, classifier_factory):
@@ -1438,11 +1468,11 @@ def test_best_classification_crop_band_without_a_classifier_frames_the_most_conf
 
     # The choice survives for when a classifier is picked again
     assert window.ui.rb_crop_best_classification.isChecked()
-    assert window.ui.image_label.last_crop_rects == [QRect(*FISH.box)]
+    assert crop_rects(window.ui.image_view) == [QRect(*FISH.box)]
 
 
 def border_rgb(window) -> list[tuple[int, ...]]:
-    return [band.border_color.getRgb()[:3] for band in window.ui.image_label.detection_bands]
+    return [(band.color.red(), band.color.green(), band.color.blue()) for band in bands(window.ui.image_view)]
 
 
 def test_a_classifier_colors_the_detections_by_family_and_labels_them(qtbot, species_model, window, folder, monkeypatch, detector_factory):
@@ -1455,7 +1485,7 @@ def test_a_classifier_colors_the_detections_by_family_and_labels_them(qtbot, spe
     assert border_rgb(window) == [MASK_COLORS[0]]
     assert toggle_labels.isEnabled()
     toggle_labels.trigger()
-    assert not window.ui.image_label._labels_visible
+    assert not window.ui.image_view._detections._labels_visible
 
     window.ui.classifier_combo_box.setCurrentIndex(0)
 
@@ -1503,7 +1533,7 @@ def test_results_summary_gives_the_load_time_before_the_detections(qtbot, window
     detector_factory.detections_by_file["a.png"] = [FISH]
     open_folder(window, folder, monkeypatch)
     qtbot.waitUntil(lambda: object_count(window) == "1")
-    image = window.ui.image_label.image
+    image = window.ui.image_view.image
     window._detected = False
 
     window.handle_image_loaded(window.current_image_path, image, image.display_rgb_8bit(False), 1234.0)
@@ -1517,7 +1547,7 @@ def test_rebuilding_the_display_updates_the_load_time_and_keeps_the_detections(q
     open_folder(window, folder, monkeypatch)
     qtbot.waitUntil(lambda: object_count(window) == "1")
     window._last_detection_time_ms = 220.0
-    image = window.ui.image_label.image
+    image = window.ui.image_view.image
 
     window.handle_image_loaded(window.current_image_path, image, image.display_rgb_8bit(True), 90.0)
 
@@ -1532,14 +1562,14 @@ def test_hovering_a_detection_tints_its_result_row(qtbot, species_model, window,
         return [table.topLevelItem(i).data(0, Qt.ItemDataRole.BackgroundRole) is not None
                 for i in range(table.topLevelItemCount())]
 
-    window.ui.image_label.detection_hovered.emit(CRAB.box)
+    window.ui.image_view.detection_hovered.emit(CRAB.box)
     assert tinted() == [False, True]
 
-    window.ui.image_label.detection_hovered.emit(None)
+    window.ui.image_view.detection_hovered.emit(None)
     assert tinted() == [False, False]
 
     # Rebuilds the rows
-    window.ui.image_label.detection_hovered.emit(CRAB.box)
+    window.ui.image_view.detection_hovered.emit(CRAB.box)
     window.ui.taxon_confidence_spin_box.setValue(40)
     assert tinted() == [False, True]
 
@@ -1556,7 +1586,7 @@ def test_hovering_a_detection_or_refreshing_the_results_keeps_the_table_scrolled
     scroll_bar.setValue(scroll_bar.maximum())
 
     # The first row is scrolled out of view
-    window.ui.image_label.detection_hovered.emit(fish[0].box)
+    window.ui.image_view.detection_hovered.emit(fish[0].box)
     assert scroll_bar.value() == scroll_bar.maximum()
 
     window.ui.taxon_confidence_spin_box.setValue(40)
@@ -1571,7 +1601,7 @@ def test_hovering_a_detection_keeps_the_order_of_a_sorted_table(qtbot, species_m
     assert [row[0] for row in result_rows(window)] == ["Fish", "Crab"]
 
     for box in (CRAB.box, FISH.box, None, CRAB.box):
-        window.ui.image_label.detection_hovered.emit(box)
+        window.ui.image_view.detection_hovered.emit(box)
         assert [row[0] for row in result_rows(window)] == ["Fish", "Crab"]
 
     table.sortByColumn(2, Qt.SortOrder.DescendingOrder)
@@ -1583,39 +1613,33 @@ def test_hovering_a_result_row_highlights_its_detection_across_a_refresh(qtbot, 
     table = window.ui.results_table
     viewport = table.viewport()
 
-    def highlighted():
-        return [band.box for band in window.ui.image_label.detection_bands if band.highlighted]
-
     # Sent directly, as a window that is not shown on screen gets no mouse events
     point = QPointF(table.visualItemRect(table.topLevelItem(1)).center())
     QApplication.sendEvent(viewport, QMouseEvent(QEvent.Type.MouseMove, point, point, Qt.MouseButton.NoButton,
                                                  Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
-    assert highlighted() == [CRAB.box]
+    assert highlighted_boxes(window.ui.image_view) == [CRAB.box]
 
     # Rebuilds the rows and the boxes
     window.ui.taxon_confidence_spin_box.setValue(40)
-    assert highlighted() == [CRAB.box]
+    assert highlighted_boxes(window.ui.image_view) == [CRAB.box]
 
     QApplication.sendEvent(viewport, QEvent(QEvent.Type.Leave))
-    assert highlighted() == []
+    assert highlighted_boxes(window.ui.image_view) == []
 
 
 def test_a_row_moving_under_a_resting_mouse_highlights_its_detection(qtbot, species_model, window, folder, monkeypatch, detector_factory):
     open_with_classifier(qtbot, window, folder, monkeypatch, detector_factory, [CRAB, FISH])
     table = window.ui.results_table
 
-    def highlighted():
-        return [band.box for band in window.ui.image_label.detection_bands if band.highlighted]
-
     point = QPointF(table.visualItemRect(table.topLevelItem(0)).center())
     QApplication.sendEvent(table.viewport(), QMouseEvent(QEvent.Type.MouseMove, point, point, Qt.MouseButton.NoButton,
                                                          Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
-    assert highlighted() == [FISH.box]
+    assert highlighted_boxes(window.ui.image_view) == [FISH.box]
 
     # The Fish row goes, so the Crab row moves up under the mouse
     window.ui.class_filter_combo_box.setCurrentText("Crab")
 
-    assert highlighted() == [CRAB.box]
+    assert highlighted_boxes(window.ui.image_view) == [CRAB.box]
 
 
 def test_classifier_settings_and_columns_are_set_aside_without_a_classifier(qtbot, species_model, window, folder, monkeypatch, detector_factory):
@@ -1852,6 +1876,9 @@ def test_actions_use_the_platform_shortcuts(window):
     assert window.ui.manage_models_action.shortcut().toString() == "Ctrl+Shift+M"
     assert window.ui.shortcuts_action.shortcuts() == [
         QKeySequence("Ctrl+/"), *QKeySequence.keyBindings(QKeySequence.StandardKey.HelpContents)]
+    assert window.ui.zoom_out_action.shortcuts() == QKeySequence.keyBindings(QKeySequence.StandardKey.ZoomOut)
+    assert QKeySequence("Ctrl+=") in window.ui.zoom_in_action.shortcuts()
+    assert window.ui.zoom_fit_action.shortcut().toString() == "Ctrl+0"
 
 
 def test_export_dialog_names_the_class_filter(qtbot, window, folder, monkeypatch, detector_factory):

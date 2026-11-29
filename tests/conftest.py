@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QSettings, Qt, QUrl
+from PySide6.QtQuick import QQuickWindow, QSGRendererInterface
 from PySide6.QtTest import QTest
 
 from detectorist import model_downloader
@@ -27,6 +28,8 @@ from tests.tiny_models import CLASSIFY_MODEL, DETECT_MODEL
 # Assigned, not setdefault: on a real platform the window tests would open
 # windows and the clipboard tests would overwrite the developer's clipboard.
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
+# The offscreen platform has no GPU API for Qt Quick, so the image view's scene renders in software
+QQuickWindow.setGraphicsApi(QSGRendererInterface.GraphicsApi.Software)
 
 
 @pytest.fixture(autouse=True)

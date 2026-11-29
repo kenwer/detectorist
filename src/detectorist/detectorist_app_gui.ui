@@ -38,25 +38,26 @@
        <property name="orientation">
         <enum>Qt::Orientation::Vertical</enum>
        </property>
-       <widget class="QLabel" name="image_label">
+       <widget class="QStackedWidget" name="image_stack">
         <property name="sizePolicy">
          <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
           <horstretch>0</horstretch>
           <verstretch>1</verstretch>
          </sizepolicy>
         </property>
-        <property name="focusPolicy">
-         <enum>Qt::FocusPolicy::ClickFocus</enum>
-        </property>
-        <property name="styleSheet">
-         <string>background-color: gray;</string>
-        </property>
-        <property name="text">
-         <string>Open Folder...</string>
-        </property>
-        <property name="alignment">
-         <set>Qt::AlignmentFlag::AlignCenter</set>
-        </property>
+        <widget class="QLabel" name="placeholder_label">
+         <property name="focusPolicy">
+          <enum>Qt::FocusPolicy::ClickFocus</enum>
+         </property>
+         <property name="alignment">
+          <set>Qt::AlignmentFlag::AlignCenter</set>
+         </property>
+        </widget>
+        <widget class="ImageView" name="image_view">
+         <property name="focusPolicy">
+          <enum>Qt::FocusPolicy::ClickFocus</enum>
+         </property>
+        </widget>
        </widget>
        <widget class="ResultsTable" name="results_table">
         <property name="editTriggers">
@@ -582,6 +583,11 @@
     <addaction name="toggle_labels_action"/>
     <addaction name="separator"/>
     <addaction name="toggle_all_overlays_action"/>
+    <addaction name="separator"/>
+    <addaction name="zoom_in_action"/>
+    <addaction name="zoom_out_action"/>
+    <addaction name="zoom_actual_action"/>
+    <addaction name="zoom_fit_action"/>
    </widget>
    <widget class="QMenu" name="menu_help">
     <property name="title">
@@ -636,6 +642,58 @@
     <string>Open Output Folder</string>
    </property>
   </action>
+  <actiongroup name="zoom_action_group">
+   <action name="zoom_in_action">
+    <property name="text">
+     <string>Zoom In</string>
+    </property>
+    <property name="toolTip">
+     <string>Zooms into the image</string>
+    </property>
+    <property name="shortcutVisibleInContextMenu">
+     <bool>true</bool>
+    </property>
+   </action>
+   <action name="zoom_out_action">
+    <property name="text">
+     <string>Zoom Out</string>
+    </property>
+    <property name="toolTip">
+     <string>Zooms out of the image</string>
+    </property>
+    <property name="shortcutVisibleInContextMenu">
+     <bool>true</bool>
+    </property>
+   </action>
+   <action name="zoom_actual_action">
+    <property name="text">
+     <string>Actual Size</string>
+    </property>
+    <property name="toolTip">
+     <string>Shows one image pixel per screen pixel</string>
+    </property>
+    <property name="shortcut">
+     <string>Ctrl+1</string>
+    </property>
+    <property name="shortcutVisibleInContextMenu">
+     <bool>true</bool>
+    </property>
+   </action>
+   <action name="zoom_fit_action">
+    <property name="text">
+     <string>Zoom to Fit</string>
+    </property>
+    <property name="toolTip">
+     <string>Fits the whole image into the window</string>
+    </property>
+    <property name="shortcut">
+     <string>Ctrl+0</string>
+    </property>
+    <property name="shortcutVisibleInContextMenu">
+     <bool>true</bool>
+    </property>
+   </action>
+  </actiongroup>
   <action name="toggle_masks_action">
    <property name="enabled">
     <bool>false</bool>
@@ -845,6 +903,11 @@
    <class>ResultsTable</class>
    <extends>QTreeWidget</extends>
    <header>.results_table.h</header>
+  </customwidget>
+  <customwidget>
+   <class>ImageView</class>
+   <extends>QQuickWidget</extends>
+   <header>.image_view.h</header>
   </customwidget>
  </customwidgets>
  <resources/>

@@ -243,6 +243,17 @@ The shortcuts are also listed in the app's `Help -> Keyboard Shortcuts` menu.
 | Home, Ctrl+Left, Ctrl+Up   | Home, Ctrl+Left, Ctrl+Up   | Fn⬅︎, ⌘⬅︎, ⌘⬆︎ | **First Image** | Jumps to the first image in the list |
 | End, Ctrl+Right, Ctrl+Down | End, Ctrl+Right, Ctrl+Down | Fn➡︎, ⌘➡︎, ⌘⬇︎ | **Last Image** | Jumps to the last image in the list |
 
+#### Image zoom shortcuts
+| Windows | Linux | macOS | Action | Description |
+| --- | --- | --- | --- | --- |
+| Ctrl++, Ctrl+=            | Ctrl++, Ctrl+=            | ⌘+, ⌘=                 | **Zoom In** | Zooms into the image |
+| Ctrl+-                    | Ctrl+-                    | ⌘-                     | **Zoom Out** | Zooms out of the image |
+| Ctrl+1                    | Ctrl+1                    | ⌘1                     | **Actual Size** | Shows one image pixel per screen pixel |
+| Ctrl+0                    | Ctrl+0                    | ⌘0                     | **Zoom to Fit** | Fits the whole image into the window |
+| Ctrl+Scroll               | Ctrl+Scroll               | ⌘Scroll, Pinch         | **Zoom at Pointer** | Zooms in or out around the mouse pointer |
+| Scroll, Drag              | Scroll, Drag              | Scroll, Drag           | **Pan** | Moves a zoomed image |
+| Double-click              | Double-click              | Double-click, Two-finger double-tap | **Toggle Zoom** | Switches between Zoom to Fit and Actual Size at the pointer |
+
 #### Shortcuts that operate on a set of selected images
 | Windows | Linux | macOS | Action | Description |
 | --- | --- | --- | --- | --- |

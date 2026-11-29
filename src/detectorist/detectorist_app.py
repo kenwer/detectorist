@@ -41,7 +41,6 @@ from .export_dialog import ExportDialog, PreviewImage
 from .export_files import CLASSIFICATION_CSV_NAME, DETECTIONS_CSV_NAME, SETTINGS_JSON_NAME
 from .export_planner import ASPECT_RATIOS, CropMode, CropSettings, ExportOptions, aspect_ratio_setting, plan_crops
 from .export_run import DetectionFilter, ExportResult, ExportWriter
-from .image_label import ImageLabel
 from .image_list_model import ImageListModel
 from .image_object import (
     ImageObject,
@@ -113,10 +112,10 @@ class _RunningExport:
 
 
 class _Ui(Ui_DetectoristAppUI):
-    """The generated UI with the widgets that the app adds or swaps in after setupUi, so they are typed."""
-    image_label: ImageLabel
+    """The generated UI with the widgets that the app adds after setupUi, so they are typed."""
     busy_bar: QProgressBar
     results_summary_label: QLabel
+    zoom_label: QLabel
 
 
 class DetectoristApp(QMainWindow):
@@ -177,23 +176,13 @@ class DetectoristApp(QMainWindow):
         self.ui.setupUi(self)
         self.setWindowTitle(f"Detectorist {__version__}")
 
-        # Replace the image_label from the ui file with our custom ImageLabel
-        # but keep/re-use the sizePolicy, focusPolicy and alignment from the .ui file
-        sizePolicy = self.ui.image_label.sizePolicy()
-        focusPolicy = self.ui.image_label.focusPolicy()
-        alignment = self.ui.image_label.alignment()
-        self.ui.image_label = ImageLabel(self, self.ui.central_widget)
-        self.ui.image_label.setSizePolicy(sizePolicy)
-        self.ui.image_label.setFocusPolicy(focusPolicy)
-        self.ui.image_label.setAlignment(alignment)
-        self.ui.image_splitter.replaceWidget(0, self.ui.image_label)
+        image_view = self.ui.image_view
         # Only the results can be dragged away, the image keeps a minimum height
         self.ui.image_splitter.setCollapsible(0, False)
-        self.ui.image_label.linkActivated.connect(self._open_recent_folder)
-        self.ui.image_label.setAcceptDrops(True) # Enable drag and drop for image_label
+        self.ui.placeholder_label.linkActivated.connect(self._open_recent_folder)
         # Hovering a detection marks its results row, as hovering a row highlights its detection
-        self.ui.image_label.detection_hovered.connect(self.ui.results_table.set_highlighted_box)
-        self.ui.results_table.row_hovered.connect(self.ui.image_label.highlight_box)
+        image_view.detection_hovered.connect(self.ui.results_table.set_highlighted_box)
+        self.ui.results_table.row_hovered.connect(image_view.highlight_box)
 
         # Shown while the current image is at a step. It has no range, as neither decoding nor
         # detection can tell how far it got.
@@ -206,9 +195,13 @@ class DetectoristApp(QMainWindow):
         # A permanent widget, so the status bar's messages (the image's name, notices) do not replace it
         self.ui.results_summary_label = QLabel()
         self.ui.status_bar.addPermanentWidget(self.ui.results_summary_label)
-        # The results only describe a shown image, so the welcome and message screens get the full height
-        self.ui.results_table.setVisible(False)
-        self.ui.image_label.image_shown_changed.connect(self.ui.results_table.setVisible)
+        self.ui.zoom_label = QLabel()
+        self.ui.zoom_label.setToolTip("Zoom, where 100% is one image pixel per screen pixel")
+        self.ui.status_bar.addPermanentWidget(self.ui.zoom_label)
+        image_view.view_transform.changed.connect(self._show_zoom)
+        self._show_zoom()
+        self.ui.image_stack.currentChanged.connect(self._on_page_changed)
+        self._on_page_changed()
 
         for label, aspect in ASPECT_RATIOS:
             self.ui.crop_ratio_combo_box.addItem(label, aspect_ratio_setting(aspect))
@@ -247,6 +240,10 @@ class DetectoristApp(QMainWindow):
         # Delete is the convention on Windows and Linux, Backspace on macOS, whose keyboards lack a Delete key
         self.ui.remove_selected_images_from_list_action.setShortcuts(
             [QKeySequence(Qt.Key.Key_Delete), QKeySequence(Qt.Key.Key_Backspace)])
+        # Ctrl+= as well, as + takes Shift on many keyboards. Deduplicated, as some platforms already bind it.
+        self.ui.zoom_in_action.setShortcuts(list(dict.fromkeys(
+            [*QKeySequence.keyBindings(QKeySequence.StandardKey.ZoomIn), QKeySequence("Ctrl+=")])))
+        self.ui.zoom_out_action.setShortcuts(QKeySequence.StandardKey.ZoomOut)
 
         # Connect signals
         self.ui.open_images_action.triggered.connect(self.open_images)
@@ -278,14 +275,19 @@ class DetectoristApp(QMainWindow):
         self.ui.padding_slider.valueChanged.connect(self.update_crop_bands)
 
         self.ui.cb_comp_cam_exposure.toggled.connect(self.on_exposure_compensation_toggled)
-        self.ui.toggle_masks_action.toggled.connect(self.ui.image_label.set_masks_visible)
-        self.ui.toggle_boxes_action.toggled.connect(self.ui.image_label.set_boxes_visible)
-        self.ui.toggle_labels_action.toggled.connect(self.ui.image_label.set_labels_visible)
+        self.ui.toggle_masks_action.toggled.connect(image_view.set_masks_visible)
+        self.ui.toggle_boxes_action.toggled.connect(image_view.set_boxes_visible)
+        self.ui.toggle_labels_action.toggled.connect(image_view.set_labels_visible)
         self.ui.toggle_all_overlays_action.triggered.connect(self.toggle_all_overlays)
+        view_transform = image_view.view_transform
+        self.ui.zoom_in_action.triggered.connect(view_transform.zoom_in)
+        self.ui.zoom_out_action.triggered.connect(view_transform.zoom_out)
+        self.ui.zoom_actual_action.triggered.connect(view_transform.zoom_to_actual)
+        self.ui.zoom_fit_action.triggered.connect(view_transform.fit)
         # The .ui file's defaults, like the hidden masks, would otherwise only reach the image on a toggle
-        self.ui.image_label.set_masks_visible(self.ui.toggle_masks_action.isChecked())
-        self.ui.image_label.set_boxes_visible(self.ui.toggle_boxes_action.isChecked())
-        self.ui.image_label.set_labels_visible(self.ui.toggle_labels_action.isChecked())
+        image_view.set_masks_visible(self.ui.toggle_masks_action.isChecked())
+        image_view.set_boxes_visible(self.ui.toggle_boxes_action.isChecked())
+        image_view.set_labels_visible(self.ui.toggle_labels_action.isChecked())
 
         # Connect model signals
         self.model.modelReset.connect(self._update_clear_image_list_action_state)
@@ -453,8 +455,14 @@ class DetectoristApp(QMainWindow):
     def _show_message(self, text: str):
         """Shows text in place of the image, and drops what was detected in it."""
         self._set_activity(None)
-        self.ui.image_label.setText(text)
+        self._show_placeholder(text)
         self._clear_results()
+
+    def _show_placeholder(self, text: str):
+        """Shows text in place of the image, which is dropped with its bands."""
+        self.ui.image_view.clear()
+        self.ui.placeholder_label.setText(text)
+        self.ui.image_stack.setCurrentWidget(self.ui.placeholder_label)
 
     def _show_results(self, detections: list[Detection], threshold: float, pending: Set[Box]):
         """Lists the detections in the results table, and sums them up."""
@@ -491,7 +499,7 @@ class DetectoristApp(QMainWindow):
             if self.model.rowCount() == 0:
                 self._show_message("No supported images found or selected.")
             else:
-                # The image label is taken by the current image
+                # The image area is taken by the current image
                 show_warning_toast(self, "No images to open", "No supported images found or selected.")
             return False
 
@@ -500,7 +508,7 @@ class DetectoristApp(QMainWindow):
         self.current_image_path = None
         # The caches stay: the Pipeline notices a changed file by its stamp when decoding it
 
-        self.ui.image_label.setText("Loading Images...")
+        self._show_placeholder("Loading Images...")
         self.model.setImagePaths(supported_files)
         QApplication.processEvents() # Ensure UI updates
 
@@ -516,7 +524,7 @@ class DetectoristApp(QMainWindow):
             self.on_image_selected(self.model.index(index))
         except ValueError:
             logger.error("Could not find %s in the list.", first_file_path)
-            self.ui.image_label.setText(f"Error: Could not find {os.path.basename(first_file_path)} in the list.")
+            self._show_placeholder(f"Error: Could not find {os.path.basename(first_file_path)} in the list.")
         return True
 
     def open_images(self):
@@ -665,15 +673,16 @@ class DetectoristApp(QMainWindow):
     def _show_welcome_state(self) -> None:
         parts = ['<span style="font-size: large;">Drop images or a folder with images</span><br/>']
         recents = self.settings.recent_folders
+        # No colors of its own: the label draws the text and links in the palette's, which follow light or dark mode
         if recents:
-            parts.append('<span style="color: #000000;"><br/>You can also use File menu<br/><br/><br/><br/>Recent Folders:</span><br/>')
+            parts.append('<br/>You can also use File menu<br/><br/><br/><br/>Recent Folders:<br/>')
             for path in recents:
                 name = html.escape(os.path.basename(path.rstrip(os.sep)))
                 href = html.escape(path, quote=True)
                 escaped_path = html.escape(contract_user_path(path))
                 parts.append(
-                    f'<br/><a href="{href}" style="color: #4b5563; font-weight: bold; text-decoration: none;">{name}</a>'
-                    f'<br/><span style="color: #4b5563; font-size: small;">{escaped_path}</span><br>'
+                    f'<br/><a href="{href}" style="font-weight: bold; text-decoration: none;">{name}</a>'
+                    f'<br/><span style="font-size: small;">{escaped_path}</span><br>'
                 )
         self._show_message("".join(parts))
 
@@ -719,7 +728,7 @@ class DetectoristApp(QMainWindow):
             return
 
         self._set_activity(f"Loading {os.path.basename(new_image_path)}...", placeholder="Loading image...")
-        self.ui.image_label.hide_bands()
+        self.ui.image_view.hide_bands()
         self._clear_results()
         self.ui.image_exif_label.setText("")
 
@@ -753,7 +762,7 @@ class DetectoristApp(QMainWindow):
         if self._activity is None:
             return
         if self._activity_placeholder:
-            self.ui.image_label.setText(self._activity_placeholder)
+            self._show_placeholder(self._activity_placeholder)
         self.ui.status_bar.showMessage(self._activity)
         self.ui.busy_bar.show()
 
@@ -786,7 +795,7 @@ class DetectoristApp(QMainWindow):
 
     def handle_model_loaded(self, success: bool, message: str, class_names: list[str], is_segmentation: bool):
         """Handles the result of loading a model in the Pipeline."""
-        self.ui.image_label.set_class_color_map(class_names)
+        self.ui.image_view.set_class_color_map(class_names)
         self.ui.toggle_masks_action.setEnabled(is_segmentation)
         with QSignalBlocker(self.ui.class_filter_combo_box):
             self.ui.class_filter_combo_box.clear()
@@ -823,10 +832,11 @@ class DetectoristApp(QMainWindow):
 
         self._last_load_time_ms = load_time_ms
         self._show_summary(self._filtered_results())
-        if image_object is self.ui.image_label.image:
-            self.ui.image_label.set_display(display)
+        if image_object is self.ui.image_view.image:
+            self.ui.image_view.set_display(display)
             return
-        self.ui.image_label.replace_image(image_object, display)
+        self.ui.image_view.replace_image(image_object, display)
+        self.ui.image_stack.setCurrentWidget(self.ui.image_view)
         # Named until the detection step shows, if it takes that long
         self.ui.status_bar.showMessage(os.path.basename(image_path))
         self._set_activity("Detecting objects...")
@@ -911,7 +921,7 @@ class DetectoristApp(QMainWindow):
         pending = self._pending_boxes()
         self._show_results(filtered, threshold, pending)
         styles = taxon_styles(filtered, self._taxonomy_by_box, threshold)
-        self.ui.image_label.set_detection_boxes(filtered, styles, pending)
+        self.ui.image_view.set_detections(filtered, styles, pending)
         self.update_crop_bands()
         if self._detected:
             self._set_activity(f"Classifying {count_noun(len(pending), 'object')}..." if pending else None)
@@ -1185,16 +1195,16 @@ class DetectoristApp(QMainWindow):
         planned from the detections as the detector returned them, like in the
         export, not from the drawn boxes, which are clamped to the image.
         """
-        image = self.ui.image_label.image
+        image = self.ui.image_view.image
         crop_settings = self._get_current_crop_settings()
         # Until the names arrive, a best classification band would frame the most
         # confident detection only to jump to the best classified one
         if (image is None or crop_settings is None
                 or crop_settings.mode == CropMode.BEST_CLASSIFICATION and self._classification_pending):
-            self.ui.image_label.set_crop_boxes([])
+            self.ui.image_view.set_crop_rects([])
             return
         crop_tuples = plan_crops(self._filtered_results(), image.height, image.width, crop_settings, self._taxonomy_by_box)
-        self.ui.image_label.set_crop_boxes([QRect(*crop_tuple) for crop_tuple in crop_tuples])
+        self.ui.image_view.set_crop_rects([QRect(*crop_tuple) for crop_tuple in crop_tuples])
 
     def _set_last_output_dir(self, path: str):
         """Remembers the latest export directory and enables the reveal action."""
@@ -1365,7 +1375,7 @@ class DetectoristApp(QMainWindow):
         options = ExportOptions.from_settings(self.settings, crop_settings, has_classifier=bool(classifier_filename))
 
         # Only the shown image has its detections at hand
-        image = self.ui.image_label.image
+        image = self.ui.image_view.image
         path = self.current_image_path
         preview_image = (PreviewImage(path, self._filtered_results(), image.height, image.width,
                                       self._taxonomy_by_box) if image is not None and path is not None else None)
@@ -1465,6 +1475,17 @@ class DetectoristApp(QMainWindow):
             #next_selection_row = rows_to_remove[0]
             next_index = self.model.index(next_selection_row, 0)
             self.ui.image_list_view.setCurrentIndex(next_index)
+
+    def _on_page_changed(self):
+        # The results and the zoom only describe a shown image, so the welcome and message screens get the full height
+        shown = self.ui.image_stack.currentWidget() is self.ui.image_view
+        self.ui.results_table.setVisible(shown)
+        self.ui.zoom_action_group.setEnabled(shown)
+        self.ui.zoom_label.setVisible(shown)
+
+    def _show_zoom(self):
+        # Sent on every pan as well, which QLabel ignores, as it skips a text it already shows
+        self.ui.zoom_label.setText(f"{self.ui.image_view.view_transform.zoom_percent:.0f}%")
 
     def keyPressEvent(self, event: QKeyEvent):
         """Handles key press events for navigating the image list."""
