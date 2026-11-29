@@ -16,8 +16,11 @@ from PySide6.QtWidgets import QApplication
 
 import detectorist.resources_rc  # noqa: F401  registers :/icons/* resources
 from detectorist import __version__
+from detectorist.cli import PROG, ExitStatus, is_export, parse_export_args, parse_gui_args
 from detectorist.detectorist_app import DetectoristApp
+from detectorist.headless_export import run_export
 from detectorist.running_mutex import hold_running_mutex
+from detectorist.toasts import show_warning_toast
 from detectorist.update.controller import UpdateController, UpdateState
 from detectorist.update.feed import DEFAULT_FEED_URL, release_asset_name
 from detectorist.update.install import detect_install
@@ -42,15 +45,39 @@ def attach_updater(window: DetectoristApp, compiled: bool) -> UpdateController:
     return updater
 
 
-def main():
-    # Handlers are configured only here at the entry point; library modules
-    # just create loggers so embedding or testing them stays quiet.
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+def run_headless_export(argv: list[str]) -> ExitStatus:
+    """Runs the export command line, without a window."""
+    args = parse_export_args(argv)
+    # Only warnings by default, as progress and errors already go to stderr as plain lines
+    logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,
+                        format="%(levelname)s %(name)s: %(message)s", force=True)
+    return run_export(args)
+
+
+def open_paths(window: DetectoristApp, paths: list[str]) -> None:
+    """Loads the paths given on the command line into the window, as if dropped."""
+    if not window.open_paths(paths):
+        show_warning_toast(window, "Could not open images", "Give a folder, or images in one folder.")
+
+
+def main(argv: list[str] | None = None):
+    argv = sys.argv[1:] if argv is None else argv
 
     # Disable onnxruntime telemetry on Windows
     ort.disable_telemetry_events()
 
-    app = QApplication(sys.argv)
+    if is_export(argv):
+        sys.exit(run_headless_export(argv[1:]))
+    if any(arg in ("-h", "--help", "--version") for arg in argv):
+        parse_gui_args(argv)  # prints and exits, before a window or display is needed
+
+    # Handlers are configured only here at the entry point; library modules
+    # just create loggers so embedding or testing them stays quiet.
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+
+    app = QApplication([sys.argv[0] if sys.argv else PROG, *argv])
+    # Parsed from what QApplication left, as the values of its own options, like -platform offscreen, would read as paths
+    gui_args = parse_gui_args(app.arguments()[1:])
     app.setApplicationName("detectorist")
     app.setWindowIcon(QIcon(":/icons/icon.svg"))
     hold_running_mutex()
@@ -58,6 +85,8 @@ def main():
     # Nuitka defines __compiled__ in every compiled module
     updater = attach_updater(window, compiled="__compiled__" in globals())
     window.show()
+    if gui_args.paths:
+        QTimer.singleShot(0, lambda: open_paths(window, list(gui_args.paths)))
     QTimer.singleShot(0, updater.check)
     QTimer.singleShot(0, window.model_update_hint.check)
     exit_code = app.exec()

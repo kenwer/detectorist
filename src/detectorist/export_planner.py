@@ -10,14 +10,45 @@ import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Literal, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple, Self
 
 from .classifier import identified_ranks
 from .structures import RANK_COUNT, Box, Detection, RankedName, SettingEnum, Taxonomy
 
+if TYPE_CHECKING:
+    # Settings imports this module for its defaults
+    from .settings import Settings
+
 # A crop rectangle as (x, y, w, h) in image pixel space.
 type Rect = tuple[int, int, int, int]
 type Aspect = tuple[int, int] | Literal["detection_frame", "source_image"]
+
+# The crop aspect ratios offered, in the order the crop panel lists them. Settings save the ratio, see aspect_ratio_setting().
+ASPECT_RATIOS: list[tuple[str, Aspect]] = [
+    ("Same as source image", "source_image"),
+    ("Same as detection frame", "detection_frame"),
+    ("3:2 (landscape)", (3, 2)),
+    ("4:3 (landscape)", (4, 3)),
+    ("5:4 (landscape)", (5, 4)),
+    ("16:9 (landscape)", (16, 9)),
+    ("21:9 (landscape)", (21, 9)),
+    ("1:1", (1, 1)),
+    ("2:3 (portrait)", (2, 3)),
+    ("3:4 (portrait)", (3, 4)),
+    ("4:5 (portrait)", (4, 5)),
+    ("9:16 (portrait)", (9, 16)),
+    ("9:21 (portrait)", (9, 21)),
+]
+
+
+def aspect_ratio_setting(aspect: Aspect) -> str:
+    """How settings store an aspect ratio: "3:2" for a ratio, and the name of a ratio taken from elsewhere."""
+    return f"{aspect[0]}:{aspect[1]}" if isinstance(aspect, tuple) else aspect
+
+
+# The offered aspect ratios by how settings store them
+ASPECT_BY_SETTING: dict[str, Aspect] = {aspect_ratio_setting(aspect): aspect for _, aspect in ASPECT_RATIOS}
+
 
 UNIDENTIFIED = "unidentified"  # stands in for the ranks below the taxon confidence
 NO_DETECTION = "no-detection"  # prefix of an image without detections
@@ -36,6 +67,10 @@ class CropMode(SettingEnum):
     BEST_CLASSIFICATION = "best_classification"  # box of the detection named to the deepest rank (see _classification_quality)
 
 
+DEFAULT_CROP_MODE = CropMode.EACH_OBJECT
+DEFAULT_ASPECT: Aspect = "source_image"
+
+
 @dataclass(frozen=True)
 class CropSettings:
     """What the user chose in the crop panel, independent of any widget."""
@@ -44,6 +79,13 @@ class CropSettings:
     padding: float  # fraction of the detection box, e.g. 0.1 for 10%
     aspect: Aspect
     taxon_confidence: float = 0.0  # score a rank needs to count as identified
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> Self:
+        """The crop settings stored, which Settings validates."""
+        return cls(mode=CropMode(settings.crop_mode), padding=settings.crop_padding_percent / 100.0,
+                   aspect=ASPECT_BY_SETTING[settings.crop_aspect_ratio],
+                   taxon_confidence=settings.classification_min_confidence_percent / 100.0)
 
 
 class PlannedFile(NamedTuple):
@@ -65,6 +107,14 @@ class ExportOptions:
     has_classifier: bool = False  # whether a classifier names the detections, which taxa and skip_unidentified take
     skip_no_detection: bool = False  # plan nothing for an image without detections
     skip_unidentified: bool = False  # also leave out unidentified detections, see _skips_unidentified
+
+    @classmethod
+    def from_settings(cls, settings: Settings, crop_settings: CropSettings, has_classifier: bool) -> Self:
+        """The export options stored, with crop_settings, which the window takes from its widgets."""
+        return cls(crop_settings, crop=settings.export_crop_images, prefix_class=settings.export_prefix_class,
+                   prefix_taxa=settings.export_prefix_taxa, has_classifier=has_classifier,
+                   skip_no_detection=settings.export_skip_no_detection,
+                   skip_unidentified=settings.export_skip_unidentified)
 
     def plan(self, file_name: str, detections: list[Detection], image_height: int, image_width: int,
              taxonomy_by_box: Mapping[Box, Taxonomy]) -> list[PlannedFile]:

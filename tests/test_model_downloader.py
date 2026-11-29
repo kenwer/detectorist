@@ -93,6 +93,20 @@ def test_successor_of_names_the_model_that_supersedes_a_file(make_downloader, ta
     assert downloader.successor_of("kept.onnx") is None
 
 
+def test_resolve_finds_an_installed_model_by_file_or_manifest_name(make_downloader, target):
+    (target / "models.json").write_text(json.dumps([
+        {"name": "Reef Fish", "url": "https://example.org/fish-v2.onnx", "supersedes": ["fish-v1.onnx"]},
+    ]))
+    downloader = make_downloader(target)
+    installed = ["fish-v2.onnx", "bee.onnx.gz"]
+
+    assert downloader.resolve("fish-v2.onnx", installed) == "fish-v2.onnx"
+    assert downloader.resolve("BEE", installed) == "bee.onnx.gz"
+    assert downloader.resolve("reef fish", installed) == "fish-v2.onnx"
+    assert downloader.resolve("fish-v1.onnx", installed) == "fish-v2.onnx"
+    assert downloader.resolve("shark", installed) is None
+
+
 def test_outdated_models_are_installed_models_with_a_newer_version(make_downloader, target):
     (target / "models.json").write_text(json.dumps([
         {"name": "Fish", "url": "https://example.org/fish-v2.onnx", "supersedes": ["fish-v1.onnx"]},

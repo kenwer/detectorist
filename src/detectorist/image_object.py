@@ -5,8 +5,10 @@ import logging
 import os
 import shutil
 from abc import ABC, abstractmethod
+from collections.abc import Iterable
+from dataclasses import dataclass
 from fractions import Fraction
-from typing import Any
+from typing import Any, Self
 
 import cv2
 import numpy as np
@@ -105,6 +107,42 @@ def filter_out_appledouble_files(file_paths: list[str]) -> list[str]:
                 continue
         result.append(p)
     return result
+
+
+@dataclass(frozen=True)
+class OpenedPaths:
+    """
+    Paths given to open, by drag and drop or on the command line, sorted
+    into a folder and files. The image list holds a single folder, so the
+    export has one source folder.
+    """
+
+    folder: str | None  # the first folder among the paths
+    files: list[str]  # the existing files, without AppleDouble sidecars
+    missing: list[str]  # the paths that do not exist
+    # Whether the paths are one folder, files in one folder, or both. Only
+    # parent folders are compared, as listing one mid-drag could stall on a slow share.
+    in_one_folder: bool
+
+    @classmethod
+    def from_paths(cls, paths: Iterable[str]) -> Self:
+        paths = list(paths)
+        folders = [p for p in paths if os.path.isdir(utils.long_path(p))]
+        others = [p for p in paths if p not in folders]
+        files = [p for p in others if os.path.isfile(utils.long_path(p))]
+        parents = {*folders, *(os.path.dirname(p) for p in others)}
+        return cls(folder=folders[0] if folders else None, files=filter_out_appledouble_files(files),
+                   missing=[p for p in others if p not in files], in_one_folder=len(parents) == 1)
+
+    @property
+    def images(self) -> list[str]:
+        """The supported images among files."""
+        return [f for f in self.files if is_supported_image(f)]
+
+    @property
+    def unsupported(self) -> int:
+        """How many files are not supported images."""
+        return len(self.files) - len(self.images)
 
 
 class ImageObject (ABC):

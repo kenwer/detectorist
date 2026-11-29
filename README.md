@@ -12,6 +12,7 @@
     - [Results table](#results-table)
     - [detectorist-classification.csv](#detectorist-classificationcsv)
     - [detectorist-detections.csv](#detectorist-detectionscsv)
+  - [Command line](#command-line)
   - [Keyboard shortcuts](#keyboard-shortcuts)
     - [Global shortcuts](#global-shortcuts)
     - [Image navigation shortcuts](#image-navigation-shortcuts)
@@ -174,6 +175,47 @@ One row per image of the export, including images without detections.
 | Class name | The class of that detection. `N/A` if there are no detections, `load-error` if the image could not be loaded, `process-error` if it could not be processed. |
 | Number of detected objects | The number of exported detections in the image. |
 | cropped | `yes` if crops were written, `no` if the whole image was copied, `skipped` if the export options left the image out (see [Typical usage scenario](#typical-usage-scenario)), `n/a` if the image failed. |
+
+### Command line
+Detectorist can also export images from a script or a terminal, without opening its window:
+```
+detectorist export PATH... -o DIR [options]
+```
+`PATH` is a folder, or images in one folder. The export writes the same files as the Export dialog, `detectorist-settings.json` included. Settings left out take the app defaults, not those last used in the window. `--settings` takes them from a `detectorist-settings.json` instead, and the options below override single settings.
+
+| Option | Meaning |
+| --- | --- |
+| `-o`, `--output DIR` | The folder the images and CSV files are written to, created if missing. |
+| `--settings FILE` | Take the settings from a `detectorist-settings.json`, e.g. of an export made in the window. |
+| `--model NAME` | The detection model, by its name as the app shows it or its file name. Needed if more than one is installed. |
+| `--classifier NAME` | The classifier, by name or file name, or `none`. |
+| `--species-list FILE`, `--no-species-list` | Restrict the classifier to the species, genera or families listed in a text file, one per line, as in the species list dialog. Or ignore the species list of the settings file. |
+| `--min-detection-conf PCT`, `--min-taxon-conf PCT` | `Min. detection conf.` and `Min. taxon conf.` in percent. |
+| `--class NAME`, `--all-classes` | Export only the detections of one class, as `Show` does, or of all classes. |
+| `--crop-mode MODE` | `most_confident`, `most_centered`, `each_object` or `best_classification`. |
+| `--aspect RATIO` | `source_image`, `detection_frame`, or a ratio such as `3:2`. |
+| `--padding PCT` | The padding around a crop in percent. |
+| `--whole-images`, `--crop` | Copy the images whole, or crop them. |
+| `--[no-]prefix-class`, `--[no-]prefix-taxa` | What the file names start with. |
+| `--[no-]skip-no-detection`, `--[no-]skip-unidentified` | Which images and detections are left out. |
+| `--[no-]exposure-correction` | Whether the camera's exposure bias is corrected. |
+| `--models-dir DIR` | Use the models in another folder. |
+| `-q`, `--quiet` | Print errors only. Progress is printed to stderr otherwise. |
+
+`detectorist export --help` lists all options with their defaults. The exit status is `0` if all images were exported, `1` if some failed (see `detectorist-detections.csv`), `2` if the export could not run or finish, and `130` if it was interrupted with Ctrl+C.
+
+Examples:
+```
+# Crop each fish of a dive with the fish model and classifier
+detectorist export ~/dives/2026-11-03 -o ~/dives/2026-11-03/processed \
+    --model "Fish Segmentation (Focus-Aware)" --classifier "Generic Fish Species Classification"
+
+# Repeat an export made in the window on another folder
+detectorist export ~/dives/2026-11-04 -o ~/dives/2026-11-04/processed \
+    --settings ~/dives/2026-11-03/processed/detectorist-settings.json
+```
+
+The command is `Detectorist.app/Contents/MacOS/Detectorist` on macOS, `Detectorist.exe` in the install folder on Windows, the AppImage on Linux, and `uv run detectorist` from source. `detectorist PATH...` without `export` opens the window with those images loaded.
 
 ### Keyboard shortcuts
 The shortcuts are also listed in the app's `Help -> Keyboard Shortcuts` menu.

@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFileDialog,
+    QMainWindow,
     QMessageBox,
     QProgressDialog,
     QPushButton,
@@ -36,9 +37,12 @@ from detectorist.detection_style import MASK_COLORS
 from detectorist.detector import Detector
 from detectorist.export_dialog import ExportDialog
 from detectorist.export_files import CLASSIFICATION_CSV_NAME, DETECTIONS_CSV_NAME, SETTINGS_JSON_NAME
+from detectorist.export_planner import CropMode
 from detectorist.image_label import DETECTION_BORDER_COLOR_RGB
 from detectorist.image_object import APPLEDOUBLE_MAGIC
+from detectorist.settings import Settings
 from detectorist.structures import Detection, RankedName, Taxonomy
+from detectorist.ui_detectorist_app_gui import Ui_DetectoristAppUI
 from detectorist.utils import contract_user_path, file_manager_name
 from tests.fakes import FakeClassifier, make_images
 
@@ -350,6 +354,24 @@ def test_dropping_images_from_more_than_one_folder_keeps_the_image_list(window, 
     drop(window, [cam_a, cam_b])
 
     assert listed(window) == ["keep.png"]
+
+
+def test_open_paths_loads_a_folder_as_a_drop_does(window, folder):
+    make_images(folder, ["a.png", "b.png"], IMAGE_SIZE)
+
+    assert window.open_paths([str(folder)])
+
+    assert listed(window) == ["a.png", "b.png"]
+
+
+def test_open_paths_refuses_several_folders(window, tmp_path):
+    cam_a, cam_b = make_folders(tmp_path, "camA", "camB")
+    make_images(cam_a, ["a.png"], IMAGE_SIZE)
+    make_images(cam_b, ["b.png"], IMAGE_SIZE)
+
+    assert not window.open_paths([str(cam_a), str(cam_b)])
+
+    assert listed(window) == []
 
 
 def test_selected_image_shows_detections_above_the_confidence(qtbot, window, folder, monkeypatch, detector_factory):
@@ -879,7 +901,7 @@ def test_a_saved_aspect_ratio_that_is_not_offered_keeps_the_default(make_window,
 
     window = make_window()
 
-    assert window.ui.crop_ratio_combo_box.currentIndex() == window._default_aspect_ratio_index
+    assert window.ui.crop_ratio_combo_box.currentData() == Settings.crop_aspect_ratio.default
 
 
 def test_saved_model_is_selected_again(make_window, settings, models_dir):
@@ -1039,6 +1061,28 @@ def test_reset_settings_restores_the_defaults_only_when_confirmed(window, monkey
         assert window.ui.detection_confidence_slider.value() == 11
         assert window.ui.padding_slider.value() == 44
         assert window.ui.rb_crop_centered_obj.isChecked()
+
+
+def test_the_ui_file_agrees_with_the_settings_defaults(qapp):
+    # The settings give the defaults, also to a headless export, but the .ui file shows them until the window loads them
+    window = QMainWindow()
+    ui = Ui_DetectoristAppUI()
+    ui.setupUi(window)
+
+    assert ui.detection_confidence_spin_box.value() == Settings.detection_min_confidence_percent.default
+    assert ui.taxon_confidence_spin_box.value() == Settings.classification_min_confidence_percent.default
+    assert ui.padding_spin_box.value() == Settings.crop_padding_percent.default
+    assert ui.cb_comp_cam_exposure.isChecked() is Settings.image_correct_exposure.default
+    assert ui.rb_crop_all_detected_objects.isChecked() and Settings.crop_mode.default == CropMode.EACH_OBJECT.value
+
+
+def test_reset_settings_restores_the_default_aspect_ratio(window, monkeypatch):
+    monkeypatch.setattr(QMessageBox, "question", lambda *args, **kwargs: QMessageBox.StandardButton.Yes)
+    window.ui.crop_ratio_combo_box.setCurrentText("4:3 (landscape)")
+
+    window.ui.reset_settings_action.trigger()
+
+    assert window.ui.crop_ratio_combo_box.currentData() == "source_image"
 
 
 def recent_menu_texts(window) -> list[str]:

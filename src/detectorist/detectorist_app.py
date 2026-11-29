@@ -39,13 +39,13 @@ from .detector import Detector
 from .enum_button_group import EnumButtonGroup
 from .export_dialog import ExportDialog, PreviewImage
 from .export_files import CLASSIFICATION_CSV_NAME, DETECTIONS_CSV_NAME, SETTINGS_JSON_NAME
-from .export_planner import Aspect, CropMode, CropSettings, ExportOptions, plan_crops
+from .export_planner import ASPECT_RATIOS, CropMode, CropSettings, ExportOptions, aspect_ratio_setting, plan_crops
 from .export_run import DetectionFilter, ExportResult, ExportWriter
 from .image_label import ImageLabel
 from .image_list_model import ImageListModel
 from .image_object import (
     ImageObject,
-    filter_out_appledouble_files,
+    OpenedPaths,
     is_supported_image,
     list_supported_images,
     supported_extensions,
@@ -103,29 +103,6 @@ NO_MODELS_MESSAGE = "No models available<br/>Use File -> Download Models"
 # Neighbours offered to the Pipeline on each side of the shown image. It prefetches as many as its
 # image budget holds: on 16 GB of RAM about 7 per side of a 33 MP image.
 PREFETCH_PER_SIDE = 16
-
-# The crop aspect ratio combo box's entries, in order. Settings save the ratio, see aspect_ratio_setting().
-ASPECT_RATIOS: list[tuple[str, Aspect]] = [
-    ("Same as source image", "source_image"),
-    ("Same as detection frame", "detection_frame"),
-    ("3:2 (landscape)", (3, 2)),
-    ("4:3 (landscape)", (4, 3)),
-    ("5:4 (landscape)", (5, 4)),
-    ("16:9 (landscape)", (16, 9)),
-    ("21:9 (landscape)", (21, 9)),
-    ("1:1", (1, 1)),
-    ("2:3 (portrait)", (2, 3)),
-    ("3:4 (portrait)", (3, 4)),
-    ("4:5 (portrait)", (4, 5)),
-    ("9:16 (portrait)", (9, 16)),
-    ("9:21 (portrait)", (9, 21)),
-]
-
-
-def aspect_ratio_setting(aspect: tuple[int, int] | str) -> str:
-    """How settings store an aspect ratio: "3:2" for a ratio, and the name of a ratio taken from elsewhere."""
-    return f"{aspect[0]}:{aspect[1]}" if isinstance(aspect, tuple) else aspect
-
 
 @dataclass
 class _RunningExport:
@@ -242,17 +219,6 @@ class DetectoristApp(QMainWindow):
             CropMode.MOST_CENTERED: self.ui.rb_crop_centered_obj,
             CropMode.EACH_OBJECT: self.ui.rb_crop_all_detected_objects,
         })
-
-        # Snapshot the .ui file's built-in defaults before _load_settings() can override
-        # them, so "Reset Settings to Defaults" has real values to restore.
-        self._default_detection_confidence = self.ui.detection_confidence_slider.value()
-        self._default_taxon_confidence = self.ui.taxon_confidence_slider.value()
-        self._default_padding = self.ui.padding_slider.value()
-        self._default_aspect_ratio_index = self.ui.crop_ratio_combo_box.currentIndex()
-        self._default_auto_correct_exposure = self.ui.cb_comp_cam_exposure.isChecked()
-        default_crop_mode = self._crop_modes.value()
-        assert default_crop_mode is not None, "the UI file checks a crop mode"
-        self._default_crop_mode = default_crop_mode
 
         self.model = ImageListModel()
         self.ui.image_list_view.setModel(self.model)
@@ -423,31 +389,23 @@ class DetectoristApp(QMainWindow):
             self._select_preferred_class_filter()
             self._display_filtered_results()
 
-        # Detection confidence (slider and spinbox are linked)
-        if (detection_confidence := self.settings.detection_min_confidence_percent) is not None:
-            self.ui.detection_confidence_slider.setValue(detection_confidence)
+        self._apply_detection_and_crop_settings()
 
-        # Taxon confidence (slider and spinbox are linked)
-        if (taxon_confidence := self.settings.classification_min_confidence_percent) is not None:
-            self.ui.taxon_confidence_slider.setValue(taxon_confidence)
+    def _apply_detection_and_crop_settings(self):
+        """
+        Sets the confidence sliders, the crop controls and the exposure
+        correction from the settings, which give the defaults while unset.
+        """
+        # Slider and spinbox are linked
+        self.ui.detection_confidence_slider.setValue(self.settings.detection_min_confidence_percent)
+        self.ui.taxon_confidence_slider.setValue(self.settings.classification_min_confidence_percent)
 
-        # Crop mode
-        # A mode that is missing or no longer exists, like the removed union, falls back to the default
-        crop_mode = CropMode.from_setting(self.settings.crop_mode) or self._default_crop_mode
-        self._crop_modes.set_value(crop_mode)
-
-        # Aspect ratio
-        # A ratio that is not offered keeps the current one
-        if (index := self.ui.crop_ratio_combo_box.findData(self.settings.crop_aspect_ratio)) >= 0:
-            self.ui.crop_ratio_combo_box.setCurrentIndex(index)
-
-        # Padding
-        if (padding := self.settings.crop_padding_percent) is not None:
-            self.ui.padding_slider.setValue(padding)
-
-        # Auto correct camera exposure bias
-        if (auto_exposure := self.settings.image_correct_exposure) is not None:
-            self.ui.cb_comp_cam_exposure.setChecked(auto_exposure)
+        crop_settings = CropSettings.from_settings(self.settings)
+        self._crop_modes.set_value(crop_settings.mode)
+        combo = self.ui.crop_ratio_combo_box
+        combo.setCurrentIndex(combo.findData(aspect_ratio_setting(crop_settings.aspect)))
+        self.ui.padding_slider.setValue(self.settings.crop_padding_percent)
+        self.ui.cb_comp_cam_exposure.setChecked(self.settings.image_correct_exposure)
 
     def _save_settings(self):
         """Save current UI state to persistent settings."""
@@ -694,19 +652,12 @@ class DetectoristApp(QMainWindow):
 
         self.settings.reset_to_defaults()
 
-        # _load_settings() only overwrites a widget when a persisted value exists, so it
-        # can't restore a value that was just cleared. Re-apply the .ui defaults directly.
-        self.ui.detection_confidence_slider.setValue(self._default_detection_confidence)
-        self.ui.taxon_confidence_slider.setValue(self._default_taxon_confidence)
+        self._apply_detection_and_crop_settings()
         self._preferred_classifier = None
         self.ui.classifier_combo_box.setCurrentIndex(0)
         # Set directly, as the combo box may show all classes already and then not signal the change
         self._preferred_class_filter = None
         self.ui.class_filter_combo_box.setCurrentIndex(0)
-        self.ui.padding_slider.setValue(self._default_padding)
-        self.ui.crop_ratio_combo_box.setCurrentIndex(self._default_aspect_ratio_index)
-        self.ui.cb_comp_cam_exposure.setChecked(self._default_auto_correct_exposure)
-        self._crop_modes.set_value(self._default_crop_mode)
 
         self._save_settings()
         self.ui.status_bar.showMessage("Settings reset to defaults.", 3000)
@@ -1146,12 +1097,11 @@ class DetectoristApp(QMainWindow):
         follows a model across an update instead of jumping to the first one
         in the list.
         """
-        idx = combo.findData(filename)
-        if idx < 0 and filename:
-            successor = self._model_downloader.successor_of(filename)
-            if successor:
-                idx = combo.findData(successor)
-        return idx
+        if not filename:
+            return -1
+        installed = [data for i in range(combo.count()) if (data := combo.itemData(i))]
+        resolved = self._model_downloader.resolve(filename, installed)
+        return combo.findData(resolved) if resolved is not None else -1
 
     def _on_model_availability_changed(self):
         """React to the model combo box becoming empty or populated."""
@@ -1179,21 +1129,11 @@ class DetectoristApp(QMainWindow):
         """
         return [resolve_short_path(url.toLocalFile()) for url in event.mimeData().urls() if url.isLocalFile()]
 
-    @staticmethod
-    def _is_one_folder(paths: list[str]) -> bool:
-        """
-        Whether the paths are one folder, images in one folder, or both. The
-        image list holds a single folder, so the export has one source folder.
-        Only parent folders are compared, as listing one mid-drag could stall
-        on a slow share.
-        """
-        folders = {path if os.path.isdir(long_path(path)) else os.path.dirname(path) for path in paths}
-        return len(folders) == 1
-
     def dragEnterEvent(self, event: QDragEnterEvent):
         # Refusing here shows the "not allowed" cursor before the user lets go
         paths = self._dropped_paths(event)
-        if self._is_one_folder(paths) and any(os.path.isdir(long_path(path)) or is_supported_image(path) for path in paths):
+        opened = OpenedPaths.from_paths(paths)
+        if opened.in_one_folder and (opened.folder is not None or any(is_supported_image(path) for path in paths)):
             event.acceptProposedAction()
         else:
             event.ignore()
@@ -1202,25 +1142,31 @@ class DetectoristApp(QMainWindow):
         event.acceptProposedAction()
 
     def dropEvent(self, event: QDropEvent):
-        paths = self._dropped_paths(event)
-        if not self._is_one_folder(paths):
+        if self.open_paths(self._dropped_paths(event)):
+            event.acceptProposedAction()
+        else:
             event.ignore()
-            return
 
-        folder = next((path for path in paths if os.path.isdir(long_path(path))), None)
-        files_to_load = set(filter_out_appledouble_files([path for path in paths if os.path.isfile(long_path(path))]))
-        skipped = sum(not is_supported_image(f) for f in files_to_load)
+    def open_paths(self, paths: list[str]) -> bool:
+        """
+        Loads dropped or command line paths: one folder, images in one folder,
+        or both. Unsupported files are skipped with a warning. Returns False,
+        loading nothing, if the paths span several folders.
+        """
+        opened = OpenedPaths.from_paths(paths)
+        if not opened.in_one_folder:
+            return False
 
+        files_to_load = set(opened.files)
         # Load even if empty to report a readable folder without images (an unreadable one already warned)
         folder_read = False
-        if folder is not None and (folder_images := self._list_folder_images(folder)) is not None:
+        if opened.folder is not None and (folder_images := self._list_folder_images(opened.folder)) is not None:
             folder_read = True
             files_to_load.update(folder_images)
 
-        if (files_to_load or folder_read) and self._load_images_from_paths(list(files_to_load)) and skipped:
-            show_warning_toast(self, "Skipped files", f"Skipped {count_noun(skipped, 'unsupported file')}.")
-
-        event.acceptProposedAction()
+        if (files_to_load or folder_read) and self._load_images_from_paths(list(files_to_load)) and opened.unsupported:
+            show_warning_toast(self, "Skipped files", f"Skipped {count_noun(opened.unsupported, 'unsupported file')}.")
+        return True
 
     def _get_current_crop_settings(self) -> CropSettings | None:
         """Gets crop settings from the UI, or None if no crop mode is selected."""
@@ -1416,11 +1362,7 @@ class DetectoristApp(QMainWindow):
         if not all_images or crop_settings is None:
             return
         classifier_filename = self.ui.classifier_combo_box.currentData()
-        options = ExportOptions(crop_settings, crop=self.settings.export_crop_images,
-                                prefix_class=self.settings.export_prefix_class,
-                                prefix_taxa=self.settings.export_prefix_taxa, has_classifier=bool(classifier_filename),
-                                skip_no_detection=self.settings.export_skip_no_detection,
-                                skip_unidentified=self.settings.export_skip_unidentified)
+        options = ExportOptions.from_settings(self.settings, crop_settings, has_classifier=bool(classifier_filename))
 
         # Only the shown image has its detections at hand
         image = self.ui.image_label.image

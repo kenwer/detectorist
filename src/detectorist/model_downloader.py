@@ -1,5 +1,6 @@
 import json
 import os
+from collections.abc import Collection
 from typing import Any, NotRequired, TypedDict, cast
 
 from PySide6.QtCore import QObject, QUrl, Signal
@@ -189,6 +190,27 @@ class ModelDownloader(QObject):
             if filename in model.get("supersedes", []):
                 return current_filename
         return None
+
+    def resolve(self, name: str, installed: Collection[str]) -> str | None:
+        """
+        The installed model file that name refers to: a file name, with or
+        without its extension, or a manifest name, ignoring case. A file
+        superseded by an installed one, as older settings may name, gives its
+        successor. None if no installed model matches.
+        """
+        # utils imports this module
+        from .utils import strip_model_ext
+
+        if name in installed:
+            return name
+        names = self.filename_to_name
+        wanted = name.casefold()
+        for filename in installed:
+            if wanted in (filename.casefold(), strip_model_ext(filename).casefold(),
+                          names.get(filename, filename).casefold()):
+                return filename
+        successor = self.successor_of(name)
+        return successor if successor in installed else None
 
     @property
     def active_filenames(self) -> set[str]:

@@ -77,12 +77,19 @@ def test_settings_are_stored_under_their_group_and_key(settings, settings_file):
 
 
 @pytest.mark.parametrize(("name", "value"), [("classification_model", "something"),
-                                           ("export_class_filter", "something"), ("crop_padding_percent", 10)])
+                                           ("export_class_filter", "something"), ("detection_model", "fish.onnx")])
 def test_none_is_stored_and_read_back_as_none(settings, settings_file, name, value):
     setattr(settings, name, value)
     setattr(settings, name, None)
 
     assert getattr(reopen(settings_file), name) is None
+
+
+def test_none_unsets_a_defaulted_setting(settings, settings_file):
+    settings.crop_padding_percent = 10
+    settings.crop_padding_percent = None
+
+    assert reopen(settings_file).crop_padding_percent == Settings.crop_padding_percent.default
 
 
 def test_recent_folders_of_earlier_versions_are_kept(settings_file):
@@ -179,9 +186,9 @@ def test_reset_clears_the_portable_settings_but_keeps_recent_and_layout(settings
     settings.reset_to_defaults()
 
     assert settings.detection_model is None
-    assert settings.classification_min_confidence_percent is None
-    assert settings.image_correct_exposure is None
-    assert settings.crop_padding_percent is None
+    assert settings.classification_min_confidence_percent == 70
+    assert settings.image_correct_exposure is True
+    assert settings.crop_padding_percent == 15
     assert settings.export_class_filter is None
     assert settings.recent_folders == ["/photos/a"]
     assert settings.window_geometry == QByteArray(b"\x01")
@@ -219,13 +226,14 @@ def test_export_writes_every_portable_setting_with_its_json_type(settings, tmp_p
     }
 
 
-def test_export_writes_unset_settings_as_null(settings, tmp_path):
+def test_export_writes_unset_settings_as_their_default_or_null(settings, tmp_path):
     export_path = tmp_path / "exported.json"
 
     settings.export_to_file(export_path)
 
-    assert json.loads(export_path.read_text())["settings"]["crop"] == {
-        "mode": None, "aspect_ratio": None, "padding_percent": None}
+    exported = json.loads(export_path.read_text())["settings"]
+    assert exported["crop"] == {"mode": "each_object", "aspect_ratio": "source_image", "padding_percent": 15}
+    assert exported["model"]["detection_model"] is None
 
 
 def test_export_then_import_restores_typed_values(settings, tmp_path):

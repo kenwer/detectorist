@@ -11,7 +11,14 @@ from PySide6.QtCore import QByteArray, QDir, QSettings
 from detectorist import __version__
 
 from . import utils
-from .export_planner import ExportOptions
+from .export_planner import (
+    ASPECT_BY_SETTING,
+    DEFAULT_ASPECT,
+    DEFAULT_CROP_MODE,
+    CropMode,
+    ExportOptions,
+    aspect_ratio_setting,
+)
 
 
 class Setting[T]:
@@ -32,6 +39,7 @@ class Setting[T]:
         self.validate = validate
 
     def __set_name__(self, owner: type, name: str) -> None:
+        self.name = name
         self.key = self.key or name.removeprefix(f"{self.group}_")
 
     @property
@@ -123,14 +131,14 @@ class Settings:
 
     # Model settings
     detection_model = Setting(GROUP_MODEL, str, "File name of the selected detection model.")
-    detection_min_confidence_percent = Setting(
-        GROUP_MODEL, int, "Minimum score in percent (1 to 100) a detection must reach to be kept.")
+    detection_min_confidence_percent = DefaultedSetting(
+        GROUP_MODEL, int, "Minimum score in percent (1 to 100) a detection must reach to be kept.", default=75)
     classification_model = Setting(GROUP_MODEL, str,
                                    "File name of the selected classifier, or None when none is selected.")
-    classification_min_confidence_percent = Setting(
+    classification_min_confidence_percent = DefaultedSetting(
         GROUP_MODEL, int,
         "Minimum score in percent (1 to 100) a family, genus or species must reach for its name "
-        "to be shown and written to the classification CSV.")
+        "to be shown and written to the classification CSV.", default=70)
     classification_species_lists = Setting[dict[str, Any]](
         GROUP_MODEL, dict,
         "Species list per classifier, keyed by its file name, each {\"species\": [...], \"on\": bool} with the "
@@ -138,16 +146,22 @@ class Settings:
         "one without names any.", validate=_are_species_lists)
 
     # Image settings
-    image_correct_exposure = Setting(GROUP_IMAGE, bool,
-                                     "Whether images are shown and exported with the camera's exposure bias corrected.")
+    image_correct_exposure = DefaultedSetting(GROUP_IMAGE, bool,
+                                              "Whether images are shown and exported with the camera's exposure bias corrected.",
+                                              default=True)
 
     # Crop settings
-    crop_mode = Setting(GROUP_CROP, str,
-                        "The CropMode value of the selected crop mode. Parse it with CropMode.from_setting().")
-    crop_aspect_ratio = Setting(GROUP_CROP, str,
-                                "The crop aspect ratio, such as \"3:2\", \"source_image\" or \"detection_frame\".")
-    crop_padding_percent = Setting(GROUP_CROP, int,
-                                   "Padding added around a crop, in percent of the detection's width and height.")
+    crop_mode = DefaultedSetting(GROUP_CROP, str,
+                                 "The CropMode value of the selected crop mode. Parse it with CropMode.from_setting().",
+                                 default=DEFAULT_CROP_MODE.value,
+                                 validate=lambda value: CropMode.from_setting(value) is not None)
+    crop_aspect_ratio = DefaultedSetting(GROUP_CROP, str,
+                                         "The crop aspect ratio, such as \"3:2\", \"source_image\" or \"detection_frame\".",
+                                         default=aspect_ratio_setting(DEFAULT_ASPECT),
+                                         validate=lambda value: value in ASPECT_BY_SETTING)
+    crop_padding_percent = DefaultedSetting(GROUP_CROP, int,
+                                            "Padding added around a crop, in percent of the detection's width and height.",
+                                            default=15)
 
     # Export settings
     export_crop_images = DefaultedSetting(GROUP_EXPORT, bool,

@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+### Added
+- Command line: `detectorist export` exports images without opening the window, e.g. from scripts. See [Command line](README.md#command-line).
+- Images or a folder given on the command line are opened in the window.
+
 ## [0.15.0] - 2026-11-27
 ### Added
 - Add support for species lists, which restrict the classifier to the picked species:
