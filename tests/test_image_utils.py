@@ -1,4 +1,4 @@
-"""Tests for the LUT-based exposure adjustment in image_utils.
+"""Tests for image_utils: the exposure adjustment and the mask outlines.
 
 adjust_exposure_inplace applies a precomputed lookup table for speed. These
 tests pin its output to a direct per-pixel reference implementation of the
@@ -61,3 +61,42 @@ def test_non_contiguous_input_is_adjusted_in_place():
 
     np.testing.assert_array_equal(view, expected)
     np.testing.assert_array_equal(padded[:, :, 3], untouched_channel)
+
+
+def test_mask_contours_include_the_holes():
+    mask = np.zeros((20, 20), dtype=np.uint8)
+    mask[2:18, 2:18] = 255
+    mask[8:12, 8:12] = 0
+
+    contours = image_utils.mask_contours(mask)
+
+    bounds = sorted((c[:, 0].min(), c[:, 0].max()) for c in contours)
+    assert len(contours) == 2
+    assert bounds[0] == pytest.approx((2.25, 17.75), abs=0.05)  # the outline, a quarter pixel inside its edges
+    assert 7.5 <= bounds[1][0] and bounds[1][1] <= 12.5  # the hole
+
+
+def test_mask_contours_smooth_the_pixel_steps():
+    yy, xx = np.mgrid[:100, :100]
+    mask = np.where((xx + 0.5 - 50) ** 2 + (yy + 0.5 - 50) ** 2 < 30**2, 255, 0).astype(np.uint8)
+
+    (outline,) = image_utils.mask_contours(mask)
+
+    radii = np.hypot(*(outline - 50).T)
+    assert np.all(np.abs(radii - 30) < 0.75)
+    # Each turn is a fraction of the right angle a pixel step makes
+    steps = np.diff(np.vstack([outline, outline[:1]]), axis=0)
+    angles = np.arctan2(steps[:, 1], steps[:, 0])
+    turns = np.abs((np.diff(angles, append=angles[0]) + np.pi) % (2 * np.pi) - np.pi)
+    assert np.degrees(turns).max() < 30
+
+
+def test_mask_contours_of_an_empty_mask():
+    assert image_utils.mask_contours(np.zeros((10, 10), dtype=np.uint8)) == []
+
+
+def test_mask_contours_skip_shapes_that_smooth_away():
+    mask = np.zeros((10, 10), dtype=np.uint8)
+    mask[5, 5] = 255
+
+    assert image_utils.mask_contours(mask) == []

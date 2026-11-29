@@ -208,3 +208,50 @@ def convert_16bit_to_8bit(image_16bit: np.ndarray) -> np.ndarray:
     # convert 16-bit image data to 8-bit, preserving the most significant bits.
     image_8bit = (image_16bit >> 8).astype(np.uint8)
     return image_8bit
+
+
+# How far along an outline its pixel steps are smoothed, in mask pixels. Larger
+# values round off more of the steps but also more of the small features.
+CONTOUR_SMOOTHING_SIGMA = 1.0
+# How far a simplified outline may stray from the smoothed one, in mask pixels
+CONTOUR_TOLERANCE = 0.1
+
+
+def mask_contours(mask: np.ndarray) -> list[np.ndarray]:
+    """
+    The outlines of a mask's pixels above 128, as float32 arrays of (x, y)
+    points in mask pixels. Holes come as outlines of their own, so filling
+    them with the odd-even rule leaves the holes open.
+
+    A mask comes at the model's input resolution, so one of its pixels can
+    span several image pixels. Tracing the pixels would draw their steps, so
+    each outline is smoothed along its length, which keeps it within about a
+    pixel of the steps. It runs about a quarter pixel inside the mask's edge.
+    A speck of a pixel or two smooths away to nothing and is left out.
+    """
+    inside = (mask > 128).astype(np.uint8)
+    # Only the mask's bounding box is traced, so a small object does not cost
+    # a pass over the whole doubled grid
+    x, y, w, h = cv2.boundingRect(inside)
+    if w == 0 or h == 0:
+        return []
+    # Traced on a grid of half pixels, the outline runs a quarter pixel inside
+    # the edge rather than through the centers of the edge pixels
+    doubled = cv2.resize(inside[y:y + h, x:x + w], None, fx=2, fy=2, interpolation=cv2.INTER_NEAREST)
+    contours, _ = cv2.findContours(doubled, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE, offset=(2 * x, 2 * y))
+
+    sigma = 2 * CONTOUR_SMOOTHING_SIGMA
+    radius = int(3 * sigma)
+    kernel = np.exp(-0.5 * (np.arange(-radius, radius + 1) / sigma) ** 2)
+    kernel /= kernel.sum()
+
+    outlines: list[np.ndarray] = []
+    for contour in contours:
+        points = (contour.reshape(-1, 2).astype(np.float32) + 0.5) / 2
+        # An outline is closed, so the smoothing wraps around its ends
+        wrapped = points[np.arange(-radius, len(points) + radius) % len(points)]
+        smoothed = np.column_stack([np.convolve(wrapped[:, i], kernel, mode="valid") for i in range(2)])
+        simplified = cv2.approxPolyDP(smoothed.astype(np.float32), CONTOUR_TOLERANCE, closed=True).reshape(-1, 2)
+        if len(simplified) >= 3:
+            outlines.append(simplified)
+    return outlines
