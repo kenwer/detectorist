@@ -121,14 +121,21 @@ esac
 cmd = "uv sync --locked --group build"
 help = "Install the build group (Nuitka) into the venv"
 
-# Each build-* task starts with set -e, so a failed Nuitka run fails the task instead of being hidden by the trailing commands.
+# Only the QML modules the image view loads, as Nuitka options on one line, see the script.
+# Plain python like run-app, poe runs it in the project's environment, which has PySide6.
+[tool.poe.tasks._qml-options]
+cmd = "python scripts/nuitka_qml_plugin.py"
+
+# Each build-* task starts with set -ef. -e makes a failed Nuitka run fail the task instead of being hidden by the
+# trailing commands. -f keeps the shell from expanding the wildcards in the unquoted $QML_OPTIONS meant for Nuitka.
 #
 # A folder build wrapped in an AppImage instead of a onefile binary, the format Linux users expect.
 # The pinned upstream appimagetool embeds the static type2 runtime, so the AppImage runs without
 # libfuse2. Nuitka's default download is the older AppImageKit one.
 [tool.poe.tasks.build-linux]
+uses = { QML_OPTIONS = "_qml-options" }
 shell = """
-set -e
+set -ef
 ARCH=$(uname -m)
 VERSION=$(uv version --short --frozen)
 OUTPUT_DIR=dist/linux-$ARCH
@@ -158,6 +165,7 @@ nuitka \
     --noinclude-dlls='*.qsb' \
     --include-qt-plugins=platforminputcontexts \
     --include-package-data=pyqttoast \
+    $QML_OPTIONS \
     --disable-ccache \
     --output-dir="$OUTPUT_DIR" \
     --remove-output \
@@ -177,8 +185,9 @@ help = "Build the application and its AppImage for Linux"
 # No platforminputcontexts plugins: on macOS PySide6-Essentials only ships the virtual keyboard one,
 # without the QtVirtualKeyboard frameworks it links against, so Nuitka fails to resolve it
 [tool.poe.tasks.build-mac]
+uses = { QML_OPTIONS = "_qml-options" }
 shell = """
-set -e
+set -ef
 ARCH=$(uname -m)
 VERSION=$(uv version --short --frozen)
 OUTPUT_DIR=dist/macos-$ARCH
@@ -192,6 +201,7 @@ nuitka \
     --noinclude-dlls='*.cpp.o' \
     --noinclude-dlls='*.qsb' \
     --include-package-data=pyqttoast \
+    $QML_OPTIONS \
     --disable-ccache \
     --output-dir="$OUTPUT_DIR" \
     --remove-output \
@@ -223,8 +233,9 @@ help = "Build the application and its DMG for macOS"
 # on each start, which made it slow and tripped virus scanners.
 # MSYS_NO_PATHCONV keeps Git Bash from rewriting ISCC's /D options as paths.
 [tool.poe.tasks.build-windows]
+uses = { QML_OPTIONS = "_qml-options" }
 shell = """
-set -e
+set -ef
 ARCH=$(uname -m)
 VERSION=$(uv version --short --frozen)
 OUTPUT_DIR=dist/windows-$ARCH
@@ -238,6 +249,7 @@ nuitka.cmd \
     --noinclude-dlls='*.qsb' \
     --include-qt-plugins=platforminputcontexts \
     --include-package-data=pyqttoast \
+    $QML_OPTIONS \
     --disable-ccache \
     --output-dir="$OUTPUT_DIR" \
     --remove-output \
