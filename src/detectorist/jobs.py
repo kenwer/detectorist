@@ -10,7 +10,7 @@ import threading
 from dataclasses import dataclass
 
 from .image_object import ImageObject
-from .structures import Box
+from .structures import Box, PlannedFile
 from .utils import FileStamp
 
 
@@ -89,4 +89,22 @@ class ClassifyJob:
         return self.image.image_path
 
 
-type Job = DecodeJob | DisplayJob | DetectJob | ClassifyJob
+@dataclass(eq=False)
+class WriteJob:
+    """
+    Write the files planned for an export image into output_dir: one copy
+    of the whole image, or its crops, exposure corrected as
+    exposure_correction says.
+    """
+    image: ImageObject
+    files: list[PlannedFile]
+    output_dir: str
+    exposure_correction: bool
+    token: CancelToken
+
+    @property
+    def path(self) -> str:
+        return self.image.image_path
+
+
+type Job = DecodeJob | DisplayJob | DetectJob | ClassifyJob | WriteJob

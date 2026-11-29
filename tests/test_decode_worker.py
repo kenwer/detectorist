@@ -1,11 +1,11 @@
-"""Tests for the ImageWorker, the decode lane, on a real thread."""
+"""Tests for the DecodeWorker, the decode lane, on a real thread."""
 
 import numpy as np
 import pytest
 from PySide6.QtCore import QObject, QThread, Signal
 
+from detectorist.decode_worker import DecodeWorker
 from detectorist.image_object import ImageObject
-from detectorist.image_worker import ImageWorker
 from detectorist.jobs import CancelToken, DecodeJob, DisplayJob
 from tests.fakes import make_images
 
@@ -18,7 +18,7 @@ class Sender(QObject):
 @pytest.fixture
 def worker(qtbot):
     thread = QThread()
-    worker = ImageWorker()
+    worker = DecodeWorker()
     worker.moveToThread(thread)
     sender = Sender()
     sender.submit.connect(worker.run)

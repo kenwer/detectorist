@@ -1,7 +1,8 @@
 """
 The Pipeline: runs the decode and inference jobs of browsing and of an
-Export on two lanes, an ImageWorker and an InferenceWorker, each on a thread
-of its own and each given one job at a time, so a newer request never queues
+Export on two lanes, a DecodeWorker and an InferenceWorker, and the file
+writes of an Export on a third, a WriteWorker, each on a thread of its own
+and each given one job at a time, so a newer request never queues
 up behind stale work in a lane's event queue. It lives on the GUI thread and
 decides nothing about images: Browsing decides what the shown image and its
 neighbours need, an ExportRun what an export needs. The Pipeline sends each
@@ -29,15 +30,16 @@ from .browsing import (
 )
 from .cache import ImageStore, image_cache_budget, results_cache_budget
 from .classifier import Classifier, species_restriction
+from .decode_worker import DecodeWorker
 from .detector import Detector
 from .export_run import DetectionFilter, ExportRun, ExportWriter
 from .image_object import ImageObject
-from .image_worker import ImageWorker
 from .inference_worker import InferenceWorker
-from .jobs import ClassifierId, ClassifyJob, DecodeJob, DetectJob, DisplayJob, Job, ShowRequest
+from .jobs import ClassifierId, ClassifyJob, DecodeJob, DetectJob, DisplayJob, Job, ShowRequest, WriteJob
 from .model_loader import ModelLoader, Models
 from .structures import Box, Detection, Taxonomy
 from .utils import physical_memory_bytes
+from .write_worker import WriteWorker
 
 logger = logging.getLogger(__name__)
 
@@ -79,8 +81,9 @@ class Pipeline(QObject):
     export_finished = Signal(object)  # ExportResult
     export_failed = Signal(str)  # error message, e.g. the disk is full
 
-    _decode = Signal(object)  # DecodeJob or DisplayJob, to the ImageWorker
+    _decode = Signal(object)  # DecodeJob or DisplayJob, to the DecodeWorker
     _infer = Signal(object)  # DetectJob or ClassifyJob, to the InferenceWorker
+    _write = Signal(object)  # WriteJob, to the WriteWorker
     _set_detector = Signal(object, object)  # detector, FileStamp of its model file
     _set_classifier = Signal(object, object)  # classifier, its ClassifierId
 
@@ -106,8 +109,9 @@ class Pipeline(QObject):
         self._browsing = Browsing(self._store)
         self._export: ExportRun | None = None  # the export under way, which pauses browsing
 
-        self._decode_job: DecodeJob | DisplayJob | None = None  # the job the ImageWorker is busy with
+        self._decode_job: DecodeJob | DisplayJob | None = None  # the job the DecodeWorker is busy with
         self._inference_job: DetectJob | ClassifyJob | None = None  # the job the InferenceWorker is busy with
+        self._write_job: WriteJob | None = None  # the job the WriteWorker is busy with
 
         self._detector = ModelLoader(detector_factory, self)
         self._detector.loaded.connect(self._on_detector_loaded)
@@ -122,28 +126,37 @@ class Pipeline(QObject):
         self._species: frozenset[str] = frozenset()  # the species the loaded classifier is restricted to
         self._shut_down = False
 
-        self._image_thread = QThread()
-        self._image_worker = ImageWorker()
-        self._image_worker.moveToThread(self._image_thread)
-        self._decode.connect(self._image_worker.run)
-        self._image_worker.decoded.connect(self._on_decoded)
-        self._image_worker.displayed.connect(self._on_displayed)
-        self._image_worker.failed.connect(self._on_decode_failed)
-        self._image_worker.cancelled.connect(self._on_decode_cancelled)
+        self._decode_thread = QThread()
+        self._decode_worker = DecodeWorker()
+        self._decode_worker.moveToThread(self._decode_thread)
+        self._decode.connect(self._decode_worker.run)
+        self._decode_worker.decoded.connect(self._on_decoded)
+        self._decode_worker.displayed.connect(self._on_displayed)
+        self._decode_worker.failed.connect(self._on_decode_failed)
+        self._decode_worker.cancelled.connect(self._on_decode_cancelled)
 
         self._inference_thread = QThread()
-        self._inference = InferenceWorker()
-        self._inference.moveToThread(self._inference_thread)
-        self._infer.connect(self._inference.run)
-        self._set_detector.connect(self._inference.set_detector)
-        self._set_classifier.connect(self._inference.set_classifier)
-        self._inference.detected.connect(self._on_detected)
-        self._inference.classified.connect(self._on_classified)
-        self._inference.failed.connect(self._on_inference_failed)
-        self._inference.cancelled.connect(self._on_inference_cancelled)
+        self._inference_worker = InferenceWorker()
+        self._inference_worker.moveToThread(self._inference_thread)
+        self._infer.connect(self._inference_worker.run)
+        self._set_detector.connect(self._inference_worker.set_detector)
+        self._set_classifier.connect(self._inference_worker.set_classifier)
+        self._inference_worker.detected.connect(self._on_detected)
+        self._inference_worker.classified.connect(self._on_classified)
+        self._inference_worker.failed.connect(self._on_inference_failed)
+        self._inference_worker.cancelled.connect(self._on_inference_cancelled)
 
-        self._image_thread.start()
+        self._write_thread = QThread()
+        self._write_worker = WriteWorker()
+        self._write_worker.moveToThread(self._write_thread)
+        self._write.connect(self._write_worker.run)
+        self._write_worker.written.connect(self._on_written)
+        self._write_worker.failed.connect(self._on_write_failed)
+        self._write_worker.cancelled.connect(self._on_write_cancelled)
+
+        self._decode_thread.start()
         self._inference_thread.start()
+        self._write_thread.start()
 
     def show(self, request: ShowRequest):
         """Makes request the one to serve (see Browsing.show)."""
@@ -231,7 +244,11 @@ class Pipeline(QObject):
         self._schedule()
 
     def cancel_export(self):
-        """Stops the export, keeping what was written, and reports it as cancelled."""
+        """
+        Stops the export, keeping what was written, and reports it as
+        cancelled. An image the write lane is writing keeps the files written
+        so far, without rows.
+        """
         run = self._end_export()
         if run is None:
             return
@@ -246,12 +263,12 @@ class Pipeline(QObject):
         self._schedule()
 
     def shutdown(self):
-        """Stops both lanes, waiting for the jobs they are running, and for model loads under way."""
+        """Stops the lanes, waiting for the jobs they are running, and for model loads under way."""
         self._shut_down = True
-        for job in (self._decode_job, self._inference_job):
+        for job in (self._decode_job, self._inference_job, self._write_job):
             if job is not None:
                 job.token.cancel()
-        for thread in (self._image_thread, self._inference_thread):
+        for thread in (self._decode_thread, self._inference_thread, self._write_thread):
             thread.quit()
             thread.wait()
         run = self._end_export()
@@ -324,7 +341,7 @@ class Pipeline(QObject):
             if not self._browsing.is_wanted(job):
                 job.token.cancel()
 
-    def _browsing_jobs(self) -> list[Job]:
+    def _browsing_jobs(self) -> list[DecodeJob | DisplayJob | DetectJob | ClassifyJob]:
         """The lanes' jobs, without those of the export under way."""
         return [job for job in (self._decode_job, self._inference_job)
                 if job is not None and self._export_for(job) is None]
@@ -414,8 +431,11 @@ class Pipeline(QObject):
                 self.export_progress.emit(*progress)
                 if self._export is not run:
                     return  # cancelled by a handler
-            if run.failure is not None:
-                raise RuntimeError(run.failure)
+            # Sent here rather than with the other lanes' jobs, as only write_pending plans the files to write
+            if self._write_job is None:
+                self._write_job = run.next_write()
+                if self._write_job is not None:
+                    self._write.emit(self._write_job)
             if not run.done:
                 return
             self._end_export()
@@ -487,4 +507,21 @@ class Pipeline(QObject):
 
     def _on_inference_cancelled(self, job: DetectJob | ClassifyJob):
         self._inference_job = None
+        self._schedule()
+
+    def _on_written(self, job: WriteJob):
+        self._on_write_answered(job, written=True)
+
+    def _on_write_failed(self, job: WriteJob, _message: str):
+        self._on_write_answered(job, written=False)
+
+    def _on_write_answered(self, job: WriteJob, written: bool):
+        self._write_job = None
+        run = self._export_for(job)
+        if run is not None:
+            run.on_written(job, written)
+        self._schedule()
+
+    def _on_write_cancelled(self, _job: WriteJob):
+        self._write_job = None
         self._schedule()

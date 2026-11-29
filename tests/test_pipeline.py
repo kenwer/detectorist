@@ -16,6 +16,7 @@ import pytest
 from detectorist import inference_worker as inference_worker_module
 from detectorist.export_planner import CropMode, CropSettings, ExportOptions
 from detectorist.export_run import DetectionFilter, ExportWriter
+from detectorist.image_object import ImageObject
 from detectorist.jobs import ShowRequest
 from detectorist.pipeline import Pipeline, neighbours
 from detectorist.structures import Box, Detection, Taxonomy
@@ -729,11 +730,84 @@ def test_cancelling_from_the_progress_signal_keeps_the_images_before(qtbot, tmp_
     assert row_names(finished[0]) == ["a.png"]
 
 
+def patch_save_cropped(monkeypatch, path, replacement):
+    """Has the export's crops of path go through replacement(save_cropped, image, *args)."""
+    # Patched on the format's class, as each overrides the abstract ImageObject.save_cropped
+    image_class = type(ImageObject.create(path))
+    save_cropped = image_class.save_cropped
+
+    def patched(self, *args):
+        if self.image_path == path:
+            return replacement(save_cropped, self, *args)
+        return save_cropped(self, *args)
+    monkeypatch.setattr(image_class, "save_cropped", patched)
+
+
+def block_writes(monkeypatch, path):
+    """Holds the export's crops of path until the returned event is set."""
+    release = threading.Event()
+
+    def blocked(save_cropped, image, *args):
+        release.wait(5)
+        return save_cropped(image, *args)
+    patch_save_cropped(monkeypatch, path, blocked)
+    return release
+
+
+def test_export_detects_the_next_image_while_one_is_written(qtbot, tmp_path, make_pipeline, monkeypatch):
+    paths = make_images(tmp_path, ["a.png", "b.png", "c.png", "d.png"], IMAGE_SIZE)
+    env = make_pipeline({name: [FISH] for name in ("a.png", "b.png", "c.png", "d.png")})
+    release = block_writes(monkeypatch, paths[0])
+
+    finished, progress = start_export(env, paths, tmp_path / "out")
+    qtbot.waitUntil(lambda: "b.png" in detected(env))
+    qtbot.wait(50)
+
+    # b waits to be written behind a, and c's inference behind both, as decoded images are large
+    assert detected(env) == ["a.png", "b.png"]
+    assert [index for index, _, _ in progress] == [0]
+    release.set()
+    qtbot.waitUntil(lambda: bool(finished))
+    assert row_names(finished[0]) == ["a.png", "b.png", "c.png", "d.png"]
+    assert [index for index, _, _ in progress] == [0, 1, 2, 3]
+
+
+def test_export_records_a_failed_write_as_a_process_error(qtbot, tmp_path, make_pipeline, monkeypatch):
+    paths = make_images(tmp_path, ["a.png", "b.png"], IMAGE_SIZE)
+    env = make_pipeline({"a.png": [FISH], "b.png": [FISH]})
+
+    def failing(*_args):
+        raise OSError("disk full")
+    patch_save_cropped(monkeypatch, paths[0], failing)
+
+    finished, _ = start_export(env, paths, tmp_path / "out")
+    qtbot.waitUntil(lambda: bool(finished))
+
+    assert finished[0].failed == ["a.png"]
+    assert [row.class_name for row in finished[0].detections_rows] == ["process-error", "Fish"]
+
+
+def test_cancel_export_during_a_write_reports_it_right_away(qtbot, tmp_path, make_pipeline, monkeypatch):
+    paths = make_images(tmp_path, ["a.png", "b.png"], IMAGE_SIZE)
+    env = make_pipeline({"a.png": [FISH], "b.png": [FISH]})
+    release = block_writes(monkeypatch, paths[0])
+
+    finished, _ = start_export(env, paths, tmp_path / "out")
+    qtbot.waitUntil(lambda: "b.png" in detected(env))
+    env.pipeline.cancel_export()
+    release.set()
+
+    assert finished[0].cancelled
+    assert row_names(finished[0]) == []
+    qtbot.wait(50)
+    assert len(finished) == 1
+
+
 def test_hints_beyond_the_image_budget_are_decoded_once(qtbot, tmp_path, make_pipeline, monkeypatch):
-    from detectorist import image_worker
+    from detectorist import decode_worker
     decoded = []
-    create = image_worker.ImageObject.create
-    monkeypatch.setattr(image_worker.ImageObject, "create",
+    create = decode_worker.ImageObject.create
+    monkeypatch.setattr(decode_worker.ImageObject, "create",
                         staticmethod(lambda path: decoded.append(os.path.basename(path)) or create(path)))
     path_a, *hints = make_images(tmp_path, ["a.png", "b.png", "c.png", "d.png"], IMAGE_SIZE)
     # One 32x24 image with its display takes 32 * 24 * 6 bytes, so two fit
@@ -844,10 +918,10 @@ def test_neighbours_alternate_ahead_and_behind_nearest_first():
 
 
 def test_prefetch_stops_at_what_the_budget_holds(qtbot, tmp_path, make_pipeline, monkeypatch):
-    from detectorist import image_worker
+    from detectorist import decode_worker
     decoded = []
-    create = image_worker.ImageObject.create
-    monkeypatch.setattr(image_worker.ImageObject, "create",
+    create = decode_worker.ImageObject.create
+    monkeypatch.setattr(decode_worker.ImageObject, "create",
                         staticmethod(lambda path: decoded.append(os.path.basename(path)) or create(path)))
     path_a, *hints = make_images(tmp_path, ["a.png", "b.png", "c.png", "d.png", "e.png"], IMAGE_SIZE)
     # One 32x24 image with its display takes 32 * 24 * 6 bytes, so the shown image and two neighbours fit

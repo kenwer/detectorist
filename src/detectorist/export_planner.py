@@ -10,17 +10,15 @@ import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal, NamedTuple, Self
+from typing import TYPE_CHECKING, Literal, Self
 
 from .classifier import identified_ranks
-from .structures import RANK_COUNT, Box, Detection, RankedName, SettingEnum, Taxonomy
+from .structures import RANK_COUNT, Box, Detection, PlannedFile, RankedName, Rect, SettingEnum, Taxonomy
 
 if TYPE_CHECKING:
     # Settings imports this module for its defaults
     from .settings import Settings
 
-# A crop rectangle as (x, y, w, h) in image pixel space.
-type Rect = tuple[int, int, int, int]
 type Aspect = tuple[int, int] | Literal["detection_frame", "source_image"]
 
 # The crop aspect ratios offered, in the order the crop panel lists them. Settings save the ratio, see aspect_ratio_setting().
@@ -86,13 +84,6 @@ class CropSettings:
         return cls(mode=CropMode(settings.crop_mode), padding=settings.crop_padding_percent / 100.0,
                    aspect=ASPECT_BY_SETTING[settings.crop_aspect_ratio],
                    taxon_confidence=settings.classification_min_confidence_percent / 100.0)
-
-
-class PlannedFile(NamedTuple):
-    """A file exporting an image writes."""
-
-    rect: Rect | None  # the crop, or None for a copy of the whole image
-    name: str
 
 
 @dataclass(frozen=True)

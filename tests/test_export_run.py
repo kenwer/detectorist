@@ -25,6 +25,7 @@ from detectorist.export_files import (
 from detectorist.export_planner import CropMode, CropSettings, ExportOptions
 from detectorist.export_run import DetectionFilter, ExportWriter
 from detectorist.image_object import ImageObject
+from detectorist.jobs import CancelToken
 from detectorist.pipeline import Pipeline
 from detectorist.structures import Detection, RankedName, Taxonomy
 from tests.fakes import FakeClassifier, FakeDetector, make_images
@@ -608,7 +609,9 @@ def test_writer_close_cancelled_keeps_rows_written(tmp_path):
     writer = ExportWriter(str(tmp_path / "out"), ExportOptions(CROP_SETTINGS), exposure_correction=False,
                           with_classification=False, patterns=[], taxon_confidence=0.0)
     writer.open()
-    writer.write(path, ImageObject.create(path), [], {})
+    planned = writer.plan(path, ImageObject.create(path), [], {})
+    assert planned is not None
+    writer.finish(planned)
     writer.write_failure(str(tmp_path / "gone.png"))
 
     result = writer.close(cancelled=True)
@@ -622,18 +625,19 @@ def test_writer_close_cancelled_keeps_rows_written(tmp_path):
 
 
 @pytest.mark.parametrize("exposure_correction", [False, True])
-def test_writer_saves_crops_with_its_exposure_choice(tmp_path, monkeypatch, exposure_correction):
+def test_writer_plans_crops_with_its_exposure_choice(tmp_path, exposure_correction):
     (path,) = make_images(tmp_path, ["a.png"])
-    image = ImageObject.create(path)
-    saved = []
-    monkeypatch.setattr(image, "save_cropped", lambda rect, output_path, correct: saved.append(correct))
     writer = ExportWriter(str(tmp_path / "out"), ExportOptions(CROP_SETTINGS), exposure_correction,
                           with_classification=False, patterns=[], taxon_confidence=0.0)
     writer.open()
 
-    writer.write(path, image, [Detection((10, 10, 20, 20), 0.9, "Fish")], {})
+    planned = writer.plan(path, ImageObject.create(path), [Detection((10, 10, 20, 20), 0.9, "Fish")], {})
+    assert planned is not None
+    job = writer.write_job(planned, CancelToken())
+    writer.finish(planned)
 
-    assert saved == [exposure_correction]
+    assert job.exposure_correction is exposure_correction
+    assert [file.rect is not None for file in job.files] == [True]
     assert writer.close(cancelled=False).detections_rows[0].cropped == "yes"
 
 

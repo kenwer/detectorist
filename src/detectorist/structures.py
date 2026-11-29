@@ -45,6 +45,17 @@ def clamp_box(box: Box, image_width: int, image_height: int) -> tuple[int, int, 
             min(max(x + w, 0), image_width), min(max(y + h, 0), image_height))
 
 
+# A crop rectangle as (x, y, w, h) in image pixel space.
+type Rect = tuple[int, int, int, int]
+
+
+class PlannedFile(NamedTuple):
+    """One file an export writes for an image: a crop of it, or a copy of the whole image."""
+
+    rect: Rect | None  # the crop, or None for a copy of the whole image
+    name: str
+
+
 @dataclass(frozen=True)
 class PackedMask:
     """

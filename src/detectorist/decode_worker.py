@@ -13,7 +13,7 @@ from .jobs import DecodeJob, DisplayJob
 logger = logging.getLogger(__name__)
 
 
-class ImageWorker(QObject):
+class DecodeWorker(QObject):
     """
     Runs one DecodeJob or DisplayJob at a time and answers each with exactly
     one of decoded, displayed, failed or cancelled. The Pipeline decides what
