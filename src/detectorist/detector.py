@@ -142,16 +142,16 @@ class Detector:
             class_name = self.class_names.get(class_id, f"Class {class_id}")
             mask = None
             if mask_logits_all is not None:
-                # Resize logits to model input resolution, then sigmoid, then threshold.
+                # Resize logits to model input resolution, then threshold.
                 # Resizing in logit space (before sigmoid) keeps the boundary transition
                 # gradual so bilinear interpolation places the logit=0 isoline smoothly.
                 # Staying at model input resolution (not original image size) for efficiency.
                 # The display layer scales the overlay.
                 logits_resized = cv2.resize(mask_logits_all[i], (self.input_width, self.input_height), interpolation=cv2.INTER_LINEAR)
-                with np.errstate(over="ignore"):  # very negative logits cause exp overflow, but 1/(1+inf) = 0.0
-                    mask_probs = 1 / (1 + np.exp(-logits_resized))
+                # sigmoid(x) >= 0.5 exactly where x >= 0, so the sigmoid is skipped: its exp
+                # over every pixel of every detection took about half the post-processing time
                 # Packed right away, as 200 raw masks would take about 50 MB per image
-                mask = PackedMask.from_mask((mask_probs >= 0.5).astype(np.uint8) * 255)
+                mask = PackedMask.from_mask((logits_resized >= 0).astype(np.uint8) * 255)
             final_results.append(Detection(boxes_xywh[i], scores[i], class_name, mask))
 
         # Sort by score descending for consistent ordering (highest-confidence first)

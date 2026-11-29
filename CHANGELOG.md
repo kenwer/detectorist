@@ -9,6 +9,7 @@
 - Smoother segmentation mask rendering.
 - Performance improvements:
   - Exporting crops as HEIF takes about 40% less time, with files less than 1% larger. The encoder uses the faster `medium` preset instead of `slow`, at the same quality setting.
+  - Segmentation takes about 30% less time. Masks are now computed with an optimized test that gives the same results.
 ### Fixed
 - The welcome screen now is readable when using dark mode.
 
