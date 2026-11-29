@@ -119,7 +119,9 @@ def letterbox(rgb: np.ndarray, size: int) -> np.ndarray:
     widens when shrinking, which OpenCV's does not, and a large fish shrunk
     without that looks different to the model.
     """
-    fill = [int(v) for v in np.rint(np.asarray(rgb, dtype=np.float64).reshape(-1, 3).mean(axis=0))]
+    # An exact integer sum gives the same mean as one in float64, without a float64 copy of the crop
+    pixels = rgb.reshape(-1, 3)
+    fill = [int(v) for v in np.rint(pixels.sum(axis=0, dtype=np.uint64) / len(pixels))]
     image = Image.fromarray(np.ascontiguousarray(rgb))
     scale = size / max(image.size)
     width = max(1, round(image.width * scale))
