@@ -201,6 +201,7 @@ detectorist export PATH... -o DIR [options]
 | `--[no-]exposure-correction` | Whether the camera's exposure bias is corrected. |
 | `--models-dir DIR` | Use the models in another folder. |
 | `-q`, `--quiet` | Print errors only. Progress is printed to stderr otherwise. |
+| `-v`, `--verbose` | Also print the log. |
 
 `detectorist export --help` lists all options with their defaults. The exit status is `0` if all images were exported, `1` if some failed (see `detectorist-detections.csv`), `2` if the export could not run or finish, and `130` if it was interrupted with Ctrl+C.
 

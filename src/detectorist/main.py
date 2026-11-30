@@ -1,5 +1,6 @@
 # Not strict: onnxruntime has no stubs, and its inline annotations leave most of its API untyped
 # pyright: standard
+import copy
 import logging
 import os
 import sys
@@ -45,12 +46,28 @@ def attach_updater(window: DetectoristApp, compiled: bool) -> UpdateController:
     return updater
 
 
+class OneLineFormatter(logging.Formatter):
+    """Ends the message of a logged exception with the exception, in place of its traceback."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        if not record.exc_info:
+            return super().format(record)
+        error = record.exc_info[1]
+        # A copy, as other handlers share the record
+        record = copy.copy(record)
+        record.exc_info = record.exc_text = None
+        # Not every exception has a message, and some have several lines
+        return f"{super().format(record)}: {' '.join(str(error).split()) or type(error).__name__}"
+
+
 def run_headless_export(argv: list[str]) -> ExitStatus:
     """Runs the export command line, without a window."""
     args = parse_export_args(argv)
     # Only warnings by default, as progress and errors already go to stderr as plain lines
-    logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,
-                        format="%(levelname)s %(name)s: %(message)s", force=True)
+    handler = logging.StreamHandler()
+    formatter = logging.Formatter if args.verbose else OneLineFormatter
+    handler.setFormatter(formatter("%(levelname)s %(name)s: %(message)s"))
+    logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, handlers=[handler], force=True)
     return run_export(args)
 
 
