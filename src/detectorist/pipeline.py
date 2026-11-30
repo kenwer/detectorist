@@ -249,11 +249,7 @@ class Pipeline(QObject):
         cancelled. An image the write lane is writing keeps the files written
         so far, without rows.
         """
-        run = self._end_export()
-        if run is None:
-            return
-        self.export_finished.emit(run.writer.close(cancelled=True))
-        self._schedule()
+        self._end_export(cancelled=True)
 
     def clear_caches(self):
         """Drops all decoded images and results, and serves the current request from scratch."""
@@ -271,10 +267,8 @@ class Pipeline(QObject):
         for thread in (self._decode_thread, self._inference_thread, self._write_thread):
             thread.quit()
             thread.wait()
-        run = self._end_export()
-        if run is not None:
-            # Reported, so a caller waiting for the run stops waiting
-            self.export_finished.emit(run.writer.close(cancelled=True))
+        # Reported, so a caller waiting for the run stops waiting
+        self._end_export(cancelled=True)
         self._detector.shutdown()
         self._classifier.shutdown()
 
@@ -356,12 +350,27 @@ class Pipeline(QObject):
         """Who made job, so its outcome goes back there."""
         return self._export_for(job) or self._browsing
 
-    def _end_export(self) -> ExportRun | None:
-        """Forgets the export under way and cancels its jobs. Returns it, None if there was none."""
+    def _end_export(self, cancelled: bool = False, failure: str | None = None):
+        """
+        Ends the export under way, if any, and reports it, as failed if failure
+        says why or its output cannot be closed, e.g. because the disk is full.
+        """
         run, self._export = self._export, None
-        if run is not None:
-            run.token.cancel()
-        return run
+        if run is None:
+            return
+        run.token.cancel()
+        result = None
+        try:
+            result = run.writer.close(cancelled)
+        except Exception as e:
+            logger.exception("Could not close the export output")
+            if failure is None:
+                failure = str(e)
+        if failure is None:
+            self.export_finished.emit(result)
+        else:
+            self.export_failed.emit(failure)
+        self._schedule()
 
     def _schedule(self):
         """Gives each idle lane its most wanted job, then reports what is ready."""
@@ -436,22 +445,12 @@ class Pipeline(QObject):
                 self._write_job = run.next_write()
                 if self._write_job is not None:
                     self._write.emit(self._write_job)
-            if not run.done:
-                return
-            self._end_export()
-            result = run.writer.close(cancelled=False)
         except Exception as e:
             logger.error("Export failed: %s", e, exc_info=not isinstance(e, RuntimeError))
-            self._end_export()
-            try:
-                run.writer.close(cancelled=True)
-            except Exception:
-                logger.exception("Could not close the export output")
-            self.export_failed.emit(str(e))
-            self._schedule()
+            self._end_export(cancelled=True, failure=str(e))
             return
-        self.export_finished.emit(result)
-        self._schedule()
+        if run.done:
+            self._end_export()
 
     def _on_decoded(self, job: DecodeJob, image: ImageObject, decode_time_ms: float):
         self._decode_job = None

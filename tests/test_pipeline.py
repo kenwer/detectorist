@@ -859,6 +859,26 @@ def test_shutdown_during_export_reports_it_cancelled(qtbot, tmp_path, make_pipel
     assert len(finished) == 1 and finished[0].cancelled
 
 
+@pytest.mark.parametrize("end", ["cancel_export", "shutdown"])
+def test_an_export_whose_output_cannot_be_closed_is_reported_as_failed(qtbot, tmp_path, make_pipeline, monkeypatch, end):
+    paths = make_images(tmp_path, ["a.png", "b.png"], IMAGE_SIZE)
+    env = make_pipeline()
+    close = ExportWriter.close
+
+    def close_on_a_full_disk(writer, cancelled):
+        close(writer, cancelled)
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(ExportWriter, "close", close_on_a_full_disk)
+    failures = []
+    env.pipeline.export_failed.connect(failures.append)
+    finished, _ = start_export(env, paths, tmp_path / "out")
+    getattr(env.pipeline, end)()
+
+    assert finished == []
+    assert failures == ["No space left on device"]
+
+
 def slow_classifier(env, seconds=0.15):
     """Makes the loaded fake classifier take a while per batch of crops, recording the image of each call."""
     classifier = env.classifiers.created[0]
