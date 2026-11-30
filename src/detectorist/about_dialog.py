@@ -20,3 +20,4 @@ def show_about_dialog(parent: QWidget | None = None) -> None:
     ui.acknowledgements_text_browser.setMarkdown(readme_section(readme, "Acknowledgements"))
 
     dialog.exec()
+    dialog.deleteLater()  # its parent would keep it

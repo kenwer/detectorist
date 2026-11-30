@@ -91,8 +91,11 @@ class SpeciesListControls(QObject):
             return
         dialog = SpeciesListDialog(self._classifier_name(filename), classifier,
                                    self._lists.get(filename), self._window)
+        accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        # Its parent would keep it. The species stay readable until the event loop runs.
+        dialog.deleteLater()
         # A finished download may have loaded another classifier meanwhile, which the list was not picked for
-        if dialog.exec() != QDialog.DialogCode.Accepted or self._pipeline.classifier is not classifier:
+        if not accepted or self._pipeline.classifier is not classifier:
             return
         # Switched on, as editing a list that was switched off means using it
         self._lists.set(filename, dialog.species(), on=True)

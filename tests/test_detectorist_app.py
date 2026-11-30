@@ -41,7 +41,9 @@ from detectorist.export_dialog import ExportDialog
 from detectorist.export_files import CLASSIFICATION_CSV_NAME, DETECTIONS_CSV_NAME, SETTINGS_JSON_NAME
 from detectorist.export_planner import CropMode
 from detectorist.image_object import APPLEDOUBLE_MAGIC
+from detectorist.manage_models import ManageModelsDialog
 from detectorist.settings import Settings
+from detectorist.species_list_dialog import SpeciesListDialog
 from detectorist.structures import Detection, RankedName, Taxonomy
 from detectorist.ui_detectorist_app_gui import Ui_DetectoristAppUI
 from detectorist.utils import contract_user_path, file_manager_name
@@ -1951,6 +1953,29 @@ def test_the_species_list_button_needs_a_loaded_classifier(qtbot, species_model,
     window.ui.classifier_combo_box.setCurrentIndex(0)
 
     assert not window.ui.species_list_button.isEnabled()
+
+
+def test_a_closed_species_list_dialog_is_deleted(qtbot, species_model, window, monkeypatch):
+    window.ui.classifier_combo_box.setCurrentIndex(1)
+    qtbot.waitUntil(window.ui.species_list_button.isEnabled)
+    opened = []
+    monkeypatch.setattr(SpeciesListDialog, "exec", lambda dialog: opened.append(dialog) or QDialog.DialogCode.Rejected)
+
+    window.ui.species_list_button.click()
+
+    assert opened
+    qtbot.waitUntil(lambda: not window.findChildren(SpeciesListDialog))
+
+
+def test_a_closed_manage_models_dialog_is_deleted(qtbot, window, monkeypatch):
+    opened = []
+    monkeypatch.setattr(window._model_downloader, "fetch_manifest", lambda: None)
+    monkeypatch.setattr(ManageModelsDialog, "exec", lambda dialog: opened.append(dialog) or dialog.done(0))
+
+    window.show_manage_models_dialog()
+
+    assert opened
+    qtbot.waitUntil(lambda: not window.findChildren(ManageModelsDialog))
 
 
 def test_a_species_list_from_the_dialog_is_saved_and_names_from_the_list(qtbot, species_model, window, folder,

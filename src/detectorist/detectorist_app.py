@@ -983,6 +983,7 @@ class DetectoristApp(QMainWindow):
             dialog.exec()
         finally:
             self._models_dialog_open = False
+            dialog.deleteLater()  # its parent would keep it
 
     def _model_name(self, filename: str) -> str:
         """The name a model file is shown by: its manifest name, else the file name without its extension."""
