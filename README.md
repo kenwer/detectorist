@@ -16,6 +16,7 @@
   - [Keyboard shortcuts](#keyboard-shortcuts)
     - [Global shortcuts](#global-shortcuts)
     - [Image navigation shortcuts](#image-navigation-shortcuts)
+    - [Image zoom shortcuts](#image-zoom-shortcuts)
     - [Shortcuts that operate on a set of selected images](#shortcuts-that-operate-on-a-set-of-selected-images)
 - [FAQ](#faq)
 - [AI model info](#ai-model-info)
@@ -352,7 +353,7 @@ If you use Detectorist in your work, you can [cite](CITATION.cff) it:
   orcid   = {0009-0008-4940-5080},
   title   = {Detectorist},
   url     = {https://github.com/kenwer/detectorist},
-  version = {0.15.0},
+  version = {0.16.0},
   year    = {2026}
 }
 ```
