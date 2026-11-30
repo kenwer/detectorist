@@ -181,20 +181,22 @@ One row per image of the export, including images without detections.
 ### Command line
 Detectorist can also export images from a script or a terminal, without opening its window:
 ```
-detectorist export PATH... -o DIR [options]
+detectorist export PATH... [options]
 ```
-`PATH` is a folder, or images in one folder. The export writes the same files as the Export dialog, `detectorist-settings.json` included. Settings left out take the app defaults, not those last used in the window. `--settings` takes them from a `detectorist-settings.json` instead, and the options below override single settings.
+`PATH` is a folder, or images in one folder. The export writes the same files as the Export dialog, `detectorist-settings.json` included.
+
+The easiest way is to choose the settings in the window, export once, and repeat that export on other folders with `--settings` and the `detectorist-settings.json` it wrote. The options below override single settings. Settings given by neither take the app defaults, not those last used in the window.
 
 | Option | Meaning |
 | --- | --- |
-| `-o`, `--output DIR` | The folder the images and CSV files are written to, created if missing. |
+| `-o`, `--output DIR` | The output folder, created if missing. Defaults to `processed` in the image folder. It must not be the image folder. |
 | `--settings FILE` | Take the settings from a `detectorist-settings.json`, e.g. of an export made in the window. One written by another version of Detectorist is refused if it holds settings this version does not know. |
 | `--detection-model NAME` | The detection model, by its name as the app shows it or its file name. Needed if more than one is installed. |
-| `--classification-model NAME` | The classifier, by name or file name, or `none`. |
-| `--species-list FILE`, `--no-species-list` | Restrict the classifier to the species, genera or families listed in a text file, one per line, as in the species list dialog. Or ignore the species list of the settings file. |
+| `--detection-class NAME` | Export only the detections of one class of the detection model, as `Show` does, or `all`. |
+| `--classification-model NAME` | The classification model, by name or file name, or `none`. |
+| `--species-list FILE` | Name only the species, genera or families listed in a text file, one per line, as in the species list dialog. `all` ignores the species list of the settings file. |
 | `--min-detection-conf PCT`, `--min-taxon-conf PCT` | `Min. detection conf.` and `Min. taxon conf.` in percent. |
-| `--detection-class NAME`, `--all-classes` | Export only the detections of one class, as `Show` does, or of all classes. |
-| `--crop-mode MODE` | `most-confident`, `most-centered`, `each-object` or `best-classification`. |
+| `--crop-mode MODE` | `each-object`, `most-confident`, `most-centered` or `best-classification`. |
 | `--crop-aspect RATIO` | `source-image`, `detection-frame`, or a ratio such as `3:2`. |
 | `--crop-padding PCT` | The padding around a crop in percent. |
 | `--image-files FILES` | `crops`, `whole` to copy the images whole, or `none` to write only the CSV and settings files. |
@@ -210,13 +212,13 @@ detectorist export PATH... -o DIR [options]
 
 Examples:
 ```
-# Crop each fish of a dive with the fish model and classifier
-detectorist export ~/dives/2026-11-03 -o ~/dives/2026-11-03/processed \
-    --detection-model "Fish Segmentation (Focus-Aware)" --classification-model "Generic Fish Species Classification"
-
 # Repeat an export made in the window on another folder
-detectorist export ~/dives/2026-11-04 -o ~/dives/2026-11-04/processed \
+detectorist export ~/dives/2026-11-04 \
     --settings ~/dives/2026-11-03/processed/detectorist-settings.json
+
+# Crop each fish of a dive that is identified to family
+detectorist export ~/dives/2026-11-03 --detection-model "Fish Segmentation (Focus-Aware)" \
+    --classification-model "Generic Fish Species Classification" --require family
 ```
 
 The command is `Detectorist.app/Contents/MacOS/Detectorist` on macOS, `Detectorist.exe` in the install folder on Windows, the AppImage on Linux, and `uv run detectorist` from source. `detectorist PATH...` without `export` opens the window with those images loaded.

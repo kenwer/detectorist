@@ -4,7 +4,16 @@ import os
 
 import pytest
 
-from detectorist.cli import ExitStatus, ExportArgs, GuiArgs, is_export, parse_export_args, parse_gui_args
+from detectorist.cli import (
+    ALL,
+    NO_CLASSIFIER,
+    ExitStatus,
+    ExportArgs,
+    GuiArgs,
+    is_export,
+    parse_export_args,
+    parse_gui_args,
+)
 from detectorist.settings import Settings
 
 
@@ -41,8 +50,11 @@ def test_export_takes_paths_and_output():
     assert args == ExportArgs(paths=("photos", "more.jpg"), output="out")
 
 
+def test_export_output_is_optional():
+    assert parse_export_args(["photos"]) == ExportArgs(paths=("photos",))
+
+
 @pytest.mark.parametrize("argv", [
-    ["photos"],  # no output
     ["-o", "out"],  # no paths
     ["photos", "-o", "out", "--min-detection-conf", "0"],
     ["photos", "-o", "out", "--min-taxon-conf", "101"],
@@ -51,8 +63,7 @@ def test_export_takes_paths_and_output():
     ["photos", "-o", "out", "--crop-aspect", "7:5"],
     ["photos", "-o", "out", "--crop-mode", "union"],
     ["photos", "-o", "out", "--image-files", "whole-images"],
-    ["photos", "-o", "out", "--detection-class", "Fish", "--all-classes"],
-    ["photos", "-o", "out", "--species-list", "list.txt", "--no-species-list"],
+    ["photos", "-o", "out", "--image", "whole"],  # abbreviated
     ["photos", "-o", "out", "--name-prefix", "taxa+class"],
     ["photos", "-o", "out", "--require", "order"],
 ])
@@ -92,6 +103,33 @@ def test_options_left_out_set_nothing():
     assert parse_export_args(["photos", "-o", "out"]).overrides == {}
 
 
-def test_all_classes_clears_the_class_filter():
-    assert parse_export_args(["p", "-o", "o", "--all-classes"]).overrides == {Settings.export_detection_class: None}
+@pytest.mark.parametrize("all_classes", ["all", "All"])
+def test_all_clears_the_detection_class(all_classes):
+    args = parse_export_args(["p", "--detection-class", all_classes])
+    assert args.overrides == {Settings.export_detection_class: None}
 
+
+@pytest.mark.parametrize(("given", "species_list"), [
+    (["--species-list", "list.txt"], "list.txt"),
+    (["--species-list", "All"], ALL),
+    (["--species-list", "./all"], "./all"),
+    ([], None),
+])
+def test_a_species_list_is_a_file_or_all(given, species_list):
+    assert parse_export_args(["p", *given]).species_list == species_list
+
+
+@pytest.mark.parametrize(("given", "classifier"), [("None", NO_CLASSIFIER), ("Fish.onnx", "Fish.onnx")])
+def test_a_classification_model_is_a_name_or_none(given, classifier):
+    assert parse_export_args(["p", "--classification-model", given]).classification_model == classifier
+
+
+@pytest.mark.parametrize(("given", "hint"), [
+    ("0.75", ", for 75 percent give 75"), ("1.0", ", for 100 percent give 100"),
+    ("75.5", ""), ("0.001", ""), ("nan", ""), ("inf", ""), ("high", ""),
+])
+def test_a_fraction_is_refused_naming_the_percentage(given, hint, capsys):
+    with pytest.raises(SystemExit):
+        parse_export_args(["p", "--min-detection-conf", given])
+
+    assert f"{given!r} is not a whole number{hint}\n" in capsys.readouterr().err

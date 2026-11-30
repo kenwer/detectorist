@@ -241,6 +241,32 @@ def test_the_image_folder_itself_is_refused_as_output(export, photos):
     assert sorted(os.listdir(photos)) == before
 
 
+def test_a_species_list_without_a_classifier_is_an_error(export, photos, tmp_path):
+    status, printed = export(str(photos), "-o", str(tmp_path / "out"), "--species-list", "missing.txt")
+
+    assert status == ExitStatus.ERROR
+    assert "--species-list takes a classification model" in printed
+
+
+def test_a_crop_mode_that_takes_a_classifier_warns_without_one_if_given(export, photos, tmp_path):
+    first, second = tmp_path / "first", tmp_path / "second"
+
+    status, printed = export(str(photos), "-o", str(first), "--crop-mode", "best-classification")
+    assert status == ExitStatus.OK
+    assert "Warning: Without a classification model, --crop-mode best-classification crops the most confident detection" in printed
+
+    _, printed = export(str(photos), "-o", str(second), "--settings", str(first / SETTINGS_JSON_NAME))
+    assert "Warning" not in printed
+
+
+def test_requiring_the_family_without_a_classifier_is_an_error(export, photos, tmp_path):
+    status, printed = export(str(photos), "-o", str(tmp_path / "out"), "--require", "family")
+
+    assert status == ExitStatus.ERROR
+    assert "--require family takes a classification model" in printed
+    assert not (tmp_path / "out").exists()
+
+
 def test_a_settings_file_requiring_the_family_takes_a_detection_without_a_classifier(export, photos, tmp_path):
     path, out = tmp_path / "settings.json", tmp_path / "out"
     path.write_text(json.dumps({"settings": {"export": {"require": "family"}}}))
@@ -257,6 +283,28 @@ def test_requiring_nothing_copies_images_without_detections(export, photos, tmp_
     export(str(photos), "-o", str(out), "--require", "none")
 
     assert "no-detection_b.png" in os.listdir(out)
+
+
+@pytest.mark.parametrize("image", ["", "a.png"])
+def test_the_output_defaults_to_a_folder_in_the_image_folder(export, photos, image):
+    status, _ = export(str(photos / image))
+
+    assert status == ExitStatus.OK
+    assert "Fish_a_crop_1.png" in os.listdir(photos / "processed")
+
+
+def test_all_species_override_the_list_of_the_settings_file(export, photos, tmp_path, species_model):
+    species_list, first, second = tmp_path / "species.txt", tmp_path / "first", tmp_path / "second"
+    species_list.write_text("Chromis viridis\n")
+    export(str(photos), "-o", str(first), "--classification-model", species_model, "--species-list", str(species_list))
+
+    status, printed = export(str(photos), "-o", str(second), "--settings", str(first / SETTINGS_JSON_NAME),
+                             "--species-list", "all")
+
+    assert status == ExitStatus.OK
+    assert "Naming only" not in printed
+    # The list fit column is filled only with a species list
+    assert not any(line.rsplit(",", 1)[1] for line in csv_lines(second, CLASSIFICATION_CSV_NAME)[1:])
 
 
 def test_the_classifier_names_the_exported_detections(export, photos, tmp_path, species_model):
@@ -289,7 +337,7 @@ def test_the_species_list_restricts_the_classifier(export, photos, tmp_path, spe
                              "--species-list", str(species_list))
 
     assert status == ExitStatus.OK
-    assert "The classifier knows none of these species list entries: Nemo notfound." in printed
+    assert "The classification model knows none of these species list entries: Nemo notfound." in printed
     lists = json.loads((out / SETTINGS_JSON_NAME).read_text())["settings"]["model"]["classification_species_lists"]
     assert lists == {species_model: {"species": ["Amphiprion_ocellaris", "Chromis_viridis"], "on": True}}
     # The list fit column is filled only with a species list

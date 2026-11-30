@@ -21,10 +21,10 @@ from PySide6.QtCore import QCoreApplication, QEventLoop, QSettings, QTimer
 
 from . import species_list_file
 from .classifier import Classifier, class_matches
-from .cli import NO_CLASSIFIER, PROG, ExitStatus, ExportArgs
+from .cli import ALL, NO_CLASSIFIER, PROG, ExitStatus, ExportArgs
 from .detector import Detector
-from .export_files import export_problem, export_warning
-from .export_planner import ExportOptions
+from .export_files import default_output_dir, export_problem, export_warning
+from .export_planner import CropMode, ExportOptions, Require
 from .export_run import ExportResult, ExportWriter
 from .image_object import OpenedPaths, list_supported_images
 from .model_downloader import ModelDownloader
@@ -147,10 +147,12 @@ class _HeadlessExport:
         if not images:
             raise ExportError("No supported images found.")
         image_folder = os.path.dirname(images[0])
-        output_dir = os.path.abspath(self._args.output)
+        output_dir = os.path.abspath(self._args.output or default_output_dir(image_folder))
 
         detector_file = self._choose_detector(settings)
         classifier_file = self._choose_classifier(settings)
+        if classifier_file is None:
+            self._check_options_without_classifier()
         options = settings.export_options(has_classifier=classifier_file is not None)
         if problem := export_problem(options, output_dir, image_folder):
             raise ExportError(problem)
@@ -164,7 +166,7 @@ class _HeadlessExport:
         if classifier_file is not None:
             patterns = self._downloader.classifies(classifier_file)
             if not any(class_matches(patterns, name) for name in class_names):
-                raise ExportError(f"The classifier {classifier_file} names none of the detection model's classes.")
+                raise ExportError(f"The classification model {classifier_file} names none of the detection model's classes.")
             self._load_classifier(settings, classifier_file, patterns)
 
         settings.detection_model = detector_file
@@ -192,9 +194,25 @@ class _HeadlessExport:
 
     def _choose_classifier(self, settings: Settings) -> str | None:
         name = self._args.classification_model if self._args.classification_model is not None else settings.classification_model
-        if name is None or name.casefold() == NO_CLASSIFIER:
+        if name is None or name == NO_CLASSIFIER:
             return None
-        return self._resolve(name, list_model_files(self._downloader.classifiers_dir), "classifier")
+        return self._resolve(name, list_model_files(self._downloader.classifiers_dir), "classification model")
+
+    def _check_options_without_classifier(self) -> None:
+        """
+        Refuses the options that cannot do what they ask for without a
+        classifier, and warns about a crop mode that falls back. Only those
+        given on the command line, as a settings file keeps such choices for
+        the next export with a classifier.
+        """
+        if self._args.species_list not in (None, ALL):
+            raise ExportError("--species-list takes a classification model, choose one with --classification-model.")
+        if self._args.overrides.get(Settings.export_require) == Require.FAMILY:
+            raise ExportError(f"--require {Require.FAMILY} takes a classification model, choose one with "
+                              "--classification-model.")
+        if self._args.overrides.get(Settings.crop_mode) == CropMode.BEST_CLASSIFICATION:
+            self._console.warning(f"Without a classification model, --crop-mode {CropMode.BEST_CLASSIFICATION} "
+                                  "crops the most confident detection.")
 
     def _wait(self, *signals: Any) -> tuple[Any, ...]:
         """The arguments of the first of signals emitted. Raises KeyboardInterrupt on Ctrl+C."""
@@ -247,13 +265,15 @@ class _HeadlessExport:
         """
         The species the classifier names: those of --species-list, else of
         the settings' list for it while switched on, unless
-        --no-species-list. The settings record the list used, so the
+        --species-list is all. The settings record the list used, so the
         settings file repeats the run.
         """
         lists = SpeciesLists(settings, self._downloader.successor_of)
         lists.adopt_superseded(filename)
-        if self._args.species_list is not None:
-            path = self._args.species_list
+        path = self._args.species_list
+        if path == ALL:
+            lists.set_on(filename, False)
+        elif path is not None:
             try:
                 with open(long_path(path), encoding="utf-8") as f:
                     text = f.read()
@@ -261,15 +281,13 @@ class _HeadlessExport:
                 raise ExportError(f"Cannot read the species list {path}: {e}") from e
             matches = species_list_file.match(species_list_file.parse(text), classifier.taxa)
             if matches.unmatched:
-                self._console.warning(f"The classifier knows none of these species list entries: "
+                self._console.warning(f"The classification model knows none of these species list entries: "
                                       f"{', '.join(matches.unmatched)}.")
             if not matches.species:
-                raise ExportError(f"The species list {path} names no species the classifier knows.")
+                raise ExportError(f"The species list {path} names no species the classification model knows.")
             lists.set(filename, matches.species, on=True)
-        elif not self._args.use_species_list:
-            lists.set_on(filename, False)
         if unknown := lists.fit_to(filename, classifier.species):
-            self._console.warning(f"Left out the species the classifier does not know: {', '.join(unknown)}.")
+            self._console.warning(f"Left out the species the classification model does not know: {', '.join(unknown)}.")
         species = lists.applied(filename)
         if species:
             self._console.info(f"Naming only the {len(species)} species of the species list.")

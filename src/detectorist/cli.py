@@ -1,7 +1,7 @@
 """The command line: opening the window with images, or a headless export.
 
     detectorist [PATH ...]
-    detectorist export PATH ... -o DIR [options]
+    detectorist export PATH ... [options]
 
 Parsing only, the headless export itself is headless_export's. A headless
 export starts from the app defaults, then a settings file, then the options
@@ -18,13 +18,13 @@ from typing import Any
 
 from detectorist import __version__
 
-from .export_files import SETTINGS_JSON_NAME
+from .export_files import OUTPUT_DIR_NAME, SETTINGS_JSON_NAME
 from .export_planner import ASPECT_RATIOS, CropMode, ImageFiles, NamePrefix, Require, aspect_ratio_setting
-from .settings import Setting, Settings
+from .settings import PercentSetting, Setting, Settings
 
 EXPORT_COMMAND = "export"
-# Stands for no classifier where --classification-model takes a model name
-NO_CLASSIFIER = "none"
+NO_CLASSIFIER = "none"  # stands for no classifier where --classification-model takes a model name
+ALL = "all"  # stands for no restriction where --detection-class takes a class and --species-list a file
 
 
 class ExitStatus(IntEnum):
@@ -51,12 +51,11 @@ class GuiArgs:
 class ExportArgs:
     """Exports images without a window. See build_export_parser for the options."""
     paths: tuple[str, ...]
-    output: str
+    output: str | None = None  # None for the default folder in the image folder
     settings_file: str | None = None
     detection_model: str | None = None  # its file or manifest name, None for the settings' choice
     classification_model: str | None = None  # likewise, NO_CLASSIFIER for none
-    species_list: str | None = None  # a species list file to restrict the classifier to
-    use_species_list: bool = True  # False ignores the species lists the settings hold
+    species_list: str | None = None  # a species list file, ALL for no restriction, None for the settings' list
     # The portable settings the options set, applied over the settings file
     overrides: Mapping[Setting[Any], Any] = field(default_factory=dict[Setting[Any], Any])
     models_dir: str | None = None
@@ -64,17 +63,42 @@ class ExportArgs:
     verbose: bool = False
 
 
-def _int_in(low: int, high: int):
-    """An argparse type for an int from low to high."""
+def _percent(setting: PercentSetting):
+    """An argparse type for a percentage the setting allows."""
+    low, high = setting.low, setting.high
+
     def parse(text: str) -> int:
         try:
             value = int(text)
         except ValueError:
-            raise argparse.ArgumentTypeError(f"{text!r} is not a whole number") from None
+            hint = _percent_hint(text, low, high)
+            raise argparse.ArgumentTypeError(f"{text!r} is not a whole number{hint}") from None
         if not low <= value <= high:
             raise argparse.ArgumentTypeError(f"{value} is not between {low} and {high}")
         return value
     return parse
+
+
+def _percent_hint(text: str, low: int, high: int) -> str:
+    """The percentage to give in place of a fraction, as which the CSV files list scores, or "" if it is none."""
+    try:
+        percent = float(text) * 100
+    except ValueError:
+        return ""
+    # Compared before rounding, which an infinite or undefined percentage fails
+    return f", for {round(percent)} percent give {round(percent)}" if low <= percent <= high else ""
+
+
+def _name_or(word: str):
+    """An argparse type for a name or path, or word in any case."""
+    def parse(text: str) -> str:
+        return word if text.casefold() == word else text
+    return parse
+
+
+def _class_filter(text: str) -> str | None:
+    """An argparse type for a detection class, or None for ALL."""
+    return None if text.casefold() == ALL else text
 
 
 def _with_version(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
@@ -95,16 +119,21 @@ def build_gui_parser() -> argparse.ArgumentParser:
 def build_export_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=f"{PROG} {EXPORT_COMMAND}",
-        description="Detect, classify and crop images without opening the window. Writes the same files as "
-                    f"the Export dialog, including {SETTINGS_JSON_NAME}, which --settings reads to repeat the run. "
-                    "Options left out take the app defaults, or the values of the settings file.",
+        usage="%(prog)s PATH... [options]",
+        # An abbreviation in a script would break once another option starts the same
+        allow_abbrev=False,
+        # An option left out takes the default of its ExportArgs field or setting
+        argument_default=argparse.SUPPRESS,
+        description="Detect, classify and crop images without opening the window. To repeat an export made in the "
+                    f"window on other images, pass the {SETTINGS_JSON_NAME} it wrote to --settings. "
+                    "Options left out take the values of that file, or else the app defaults.",
         epilog=f"Exit status: {ExitStatus.OK} all images exported, {ExitStatus.IMAGES_FAILED} some images failed "
-               f"(see the detections CSV), {ExitStatus.ERROR} nothing or not everything could be exported, "
-               f"{ExitStatus.INTERRUPTED} interrupted.")
+               f"(named on stderr), {ExitStatus.ERROR} nothing or not everything could be exported, {ExitStatus.INTERRUPTED} interrupted.")
     parser.add_argument("paths", nargs="+", metavar="PATH",
                         help="a folder, or images in one folder. Folders are not searched recursively.")
-    parser.add_argument("-o", "--output", required=True, metavar="DIR",
-                        help="folder the images and CSV files are written to, created if missing")
+    parser.add_argument("-o", "--output", metavar="DIR",
+                        help=f"output folder, created if missing (default {OUTPUT_DIR_NAME} in the image folder). "
+                             f"Always gets {SETTINGS_JSON_NAME}.")
     parser.add_argument("--settings", dest="settings_file", metavar="FILE",
                         help=f"a {SETTINGS_JSON_NAME} to take the settings from")
     parser.add_argument("--models-dir", metavar="DIR", help="folder with the models, instead of the app's")
@@ -115,23 +144,20 @@ def build_export_parser() -> argparse.ArgumentParser:
     models.add_argument("--detection-model", metavar="NAME",
                         help="detection model, by its name or file name. Defaults to the settings file's, "
                              "or the only one installed.")
-    models.add_argument("--classification-model", metavar="NAME",
-                        help=f"classifier, by its name or file name, or '{NO_CLASSIFIER}'")
-    species = models.add_mutually_exclusive_group()
-    species.add_argument("--species-list", metavar="FILE",
-                         help="restrict the classifier to the species, genera or families listed in FILE, "
-                              "one per line, as the species list dialog imports")
-    species.add_argument("--no-species-list", dest="use_species_list", action="store_false",
-                         help="ignore the species list of the settings file")
-    models.add_argument("--min-detection-conf", type=_int_in(1, 100), metavar="PCT",
+    models.add_argument("--detection-class", type=_class_filter, metavar="NAME",
+                        help="export only the detections of this class of the detection model, like the window's "
+                             f"Show filter, or '{ALL}' (default {ALL})")
+    models.add_argument("--classification-model", type=_name_or(NO_CLASSIFIER), metavar="NAME",
+                        help="classification model naming family, genus and species, by its name or file name, "
+                             f"or '{NO_CLASSIFIER}' (default {NO_CLASSIFIER})")
+    models.add_argument("--species-list", type=_name_or(ALL), metavar="FILE",
+                        help="name only the species, genera or families listed in FILE, one per line, as the "
+                             f"species list dialog imports, or '{ALL}' species the model knows (default {ALL})")
+    models.add_argument("--min-detection-conf", type=_percent(Settings.detection_min_confidence_percent), metavar="PCT",
                         help=f"minimum detection score in percent (default {Settings.detection_min_confidence_percent.default})")
-    models.add_argument("--min-taxon-conf", type=_int_in(1, 100), metavar="PCT",
+    models.add_argument("--min-taxon-conf", type=_percent(Settings.classification_min_confidence_percent), metavar="PCT",
                         help=f"minimum score in percent for a family, genus or species to be named "
                              f"(default {Settings.classification_min_confidence_percent.default})")
-    classes = models.add_mutually_exclusive_group()
-    classes.add_argument("--detection-class", metavar="NAME",
-                         help="export only the detections of this class, like the window's Show filter")
-    classes.add_argument("--all-classes", action="store_true", help="export the detections of every class")
 
     crop = parser.add_argument_group("cropping")
     crop.add_argument("--crop-mode", choices=[mode.value for mode in CropMode],
@@ -140,7 +166,7 @@ def build_export_parser() -> argparse.ArgumentParser:
                       metavar="RATIO",
                       help="aspect ratio of the crops: source-image, detection-frame, or W:H such as 3:2 "
                            f"(default {Settings.crop_aspect_ratio.default})")
-    crop.add_argument("--crop-padding", type=_int_in(0, 50), metavar="PCT",
+    crop.add_argument("--crop-padding", type=_percent(Settings.crop_padding_percent), metavar="PCT",
                       help=f"padding around a crop in percent of the detection's size "
                            f"(default {Settings.crop_padding_percent.default})")
     crop.add_argument("--exposure-correction", action=argparse.BooleanOptionalAction,
@@ -203,14 +229,9 @@ def parse_export_args(argv: Sequence[str]) -> ExportArgs:
     Parses the arguments of a headless export, without the program name and
     the export command. Exits with ExitStatus.ERROR on bad usage, and on --help.
     """
-    namespace = build_export_parser().parse_args(list(argv))
-    overrides: dict[Setting[Any], Any] = {setting: getattr(namespace, dest) for dest, setting in _SETTING_OPTIONS.items()
-                                          if getattr(namespace, dest) is not None}
-    if namespace.all_classes:
-        overrides[Settings.export_detection_class] = None
-    return ExportArgs(
-        paths=tuple(namespace.paths), output=namespace.output, settings_file=namespace.settings_file,
-        detection_model=namespace.detection_model, classification_model=namespace.classification_model,
-        species_list=namespace.species_list, use_species_list=namespace.use_species_list, overrides=overrides,
-        models_dir=namespace.models_dir, quiet=namespace.quiet, verbose=namespace.verbose)
-
+    given = vars(build_export_parser().parse_args(list(argv)))
+    paths = tuple(given.pop("paths"))
+    overrides: dict[Setting[Any], Any] = {setting: given.pop(dest) for dest, setting in _SETTING_OPTIONS.items()
+                                          if dest in given}
+    # The dests left are named as the fields
+    return ExportArgs(paths, overrides=overrides, **given)
