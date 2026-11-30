@@ -154,6 +154,7 @@ class Settings:
     show_masks = Setting(GROUP_UI, bool, "Whether the segmentation masks are drawn over the image.")
     show_boxes = Setting(GROUP_UI, bool, "Whether the bounding boxes are drawn over the image.")
     show_labels = Setting(GROUP_UI, bool, "Whether the labels naming the classified taxa are drawn over the image.")
+    show_crop_frames = Setting(GROUP_UI, bool, "Whether the crop frames are drawn over the image.")
 
     # Recent folders (not exported), read through recent_folders. The key keeps
     # its name from earlier versions, so their lists carry over.

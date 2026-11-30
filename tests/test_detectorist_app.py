@@ -512,6 +512,21 @@ def test_crop_bands_follow_the_crop_mode(qtbot, window, folder, monkeypatch, det
     assert crop_rects(window.ui.image_view) == expected
 
 
+def test_the_crop_frames_can_be_hidden(qtbot, window, folder, monkeypatch, detector_factory):
+    make_images(folder, ["a.png"], IMAGE_SIZE)
+    detector_factory.detections_by_file["a.png"] = [FISH]
+    window.ui.detection_confidence_slider.setValue(50)
+    open_folder(window, folder, monkeypatch)
+    qtbot.waitUntil(lambda: object_count(window) == "1")
+    assert crop_rects(window.ui.image_view)
+
+    window.ui.toggle_crop_frames_action.setChecked(False)
+    assert crop_rects(window.ui.image_view) == []
+
+    window.ui.toggle_crop_frames_action.setChecked(True)
+    assert crop_rects(window.ui.image_view)
+
+
 @pytest.mark.parametrize("is_segmentation", [True, False])
 def test_mask_action_is_enabled_only_for_segmentation_models(make_window, detector_factory, is_segmentation):
     detector_factory.is_segmentation = is_segmentation
@@ -528,11 +543,13 @@ def test_show_hide_all_hides_every_enabled_overlay_then_shows_them_again(make_wi
     # Only the masks and boxes are enabled, as no classifier is selected
     ui.toggle_masks_action.setChecked(True)
     ui.toggle_boxes_action.setChecked(False)
+    ui.toggle_crop_frames_action.setChecked(True)
 
     ui.toggle_all_overlays_action.trigger()
 
     assert not ui.toggle_masks_action.isChecked()
     assert not ui.toggle_boxes_action.isChecked()
+    assert not ui.toggle_crop_frames_action.isChecked()
     assert ui.toggle_labels_action.isChecked()
     assert not ui.image_view._detections._masks_visible
 
@@ -540,6 +557,7 @@ def test_show_hide_all_hides_every_enabled_overlay_then_shows_them_again(make_wi
 
     assert ui.toggle_masks_action.isChecked()
     assert ui.toggle_boxes_action.isChecked()
+    assert ui.toggle_crop_frames_action.isChecked()
     assert ui.image_view._detections._boxes_visible
 
 
@@ -883,6 +901,7 @@ def test_the_shown_overlays_start_as_masks_hidden_and_are_restored_in_a_new_wind
     first.ui.toggle_masks_action.setChecked(True)
     first.ui.toggle_boxes_action.setChecked(False)
     first.ui.toggle_labels_action.setChecked(False)
+    first.ui.toggle_crop_frames_action.setChecked(False)
 
     first.close()
     second = make_window()
@@ -893,6 +912,7 @@ def test_the_shown_overlays_start_as_masks_hidden_and_are_restored_in_a_new_wind
     assert not second.ui.image_view._detections._boxes_visible
     assert not second.ui.toggle_labels_action.isChecked()
     assert not second.ui.image_view._detections._labels_visible
+    assert not second.ui.toggle_crop_frames_action.isChecked()
 
 
 def test_a_saved_union_crop_mode_opens_with_the_default_mode(make_window, settings):

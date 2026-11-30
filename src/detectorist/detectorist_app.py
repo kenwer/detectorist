@@ -281,8 +281,15 @@ class DetectoristApp(QMainWindow):
         self._crop_modes.value_changed.connect(self.update_crop_bands)
         self.ui.crop_ratio_combo_box.currentIndexChanged.connect(self.update_crop_bands)
         self.ui.padding_slider.valueChanged.connect(self.update_crop_bands)
+        self.ui.toggle_crop_frames_action.toggled.connect(self.update_crop_bands)
 
         self.ui.cb_comp_cam_exposure.toggled.connect(self.on_exposure_compensation_toggled)
+        self._view_toggles = {
+            self.ui.toggle_masks_action: Settings.show_masks,
+            self.ui.toggle_boxes_action: Settings.show_boxes,
+            self.ui.toggle_labels_action: Settings.show_labels,
+            self.ui.toggle_crop_frames_action: Settings.show_crop_frames,
+        }
         self.ui.toggle_masks_action.toggled.connect(image_view.set_masks_visible)
         self.ui.toggle_boxes_action.toggled.connect(image_view.set_boxes_visible)
         self.ui.toggle_labels_action.toggled.connect(image_view.set_labels_visible)
@@ -365,10 +372,8 @@ class DetectoristApp(QMainWindow):
             self.ui.splitter.restoreState(self.settings.main_splitter_state)
         if self.settings.image_splitter_state:
             self.ui.image_splitter.restoreState(self.settings.image_splitter_state)
-        for action, shown in ((self.ui.toggle_masks_action, self.settings.show_masks),
-                              (self.ui.toggle_boxes_action, self.settings.show_boxes),
-                              (self.ui.toggle_labels_action, self.settings.show_labels)):
-            if shown is not None:
+        for action, setting in self._view_toggles.items():
+            if (shown := self.settings.get(setting)) is not None:
                 action.setChecked(shown)
 
     def _load_settings(self):
@@ -425,9 +430,8 @@ class DetectoristApp(QMainWindow):
         self.settings.window_geometry = self.saveGeometry()
         self.settings.main_splitter_state = self.ui.splitter.saveState()
         self.settings.image_splitter_state = self.ui.image_splitter.saveState()
-        self.settings.show_masks = self.ui.toggle_masks_action.isChecked()
-        self.settings.show_boxes = self.ui.toggle_boxes_action.isChecked()
-        self.settings.show_labels = self.ui.toggle_labels_action.isChecked()
+        for action, setting in self._view_toggles.items():
+            self.settings.set(setting, action.isChecked())
 
         # Model selection
         self.settings.detection_model = self.ui.model_select_combo_box.currentData()
@@ -793,10 +797,11 @@ class DetectoristApp(QMainWindow):
         return True
 
     def toggle_all_overlays(self):
-        """Hides the masks, boxes and labels if any of them is shown, otherwise shows all of them."""
+        """Hides the masks, boxes, labels and crop frames if any of them is shown, otherwise shows all of them."""
         # A disabled toggle, e.g. the masks of a detection model, keeps its state
         actions = [action for action in (self.ui.toggle_masks_action, self.ui.toggle_boxes_action,
-                                         self.ui.toggle_labels_action) if action.isEnabled()]
+                                         self.ui.toggle_labels_action, self.ui.toggle_crop_frames_action)
+                   if action.isEnabled()]
         show = not any(action.isChecked() for action in actions)
         for action in actions:
             action.setChecked(show)
@@ -1200,15 +1205,16 @@ class DetectoristApp(QMainWindow):
 
     def update_crop_bands(self):
         """
-        Frames the crops an export would write for the shown detections. They are
-        planned from the detections as the detector returned them, like in the
-        export, not from the drawn boxes, which are clamped to the image.
+        Frames the crops an export would write for the shown detections, unless
+        hidden in the View menu. They are planned from the detections as the
+        detector returned them, like in the export, not from the drawn boxes,
+        which are clamped to the image.
         """
         image = self.ui.image_view.image
         crop_settings = self._get_current_crop_settings()
         # Until the names arrive, a best classification band would frame the most
         # confident detection only to jump to the best classified one
-        if (image is None or crop_settings is None
+        if (image is None or crop_settings is None or not self.ui.toggle_crop_frames_action.isChecked()
                 or crop_settings.mode == CropMode.BEST_CLASSIFICATION and self._classification_pending):
             self.ui.image_view.set_crop_rects([])
             return

@@ -233,8 +233,9 @@ The shortcuts are also listed in the app's `Help -> Keyboard Shortcuts` menu.
 | Ctrl+/, F1     | Ctrl+/, F1     | ⌘/, ⌘? | **Keyboard Shortcuts** | Shows this list of shortcuts |
 | B              | B              | B   | **Show Boxes** | Toggles the visibility of the bounding boxes of detected objects |
 | L              | L              | L   | **Show Labels** | Toggles the visibility of the labels naming the family, genus or species of classified objects |
+| C              | C              | C   | **Show Crop Frames** | Toggles the visibility of the frames of the crops set in the Crop panel |
 | M              | M              | M   | **Show Masks** | Toggles the visibility of the segmentation masks of detected objects |
-| H              | H              | H   | **Show/Hide All** | Hides the boxes, labels, and masks if any of them are shown, otherwise shows all of them |
+| H              | H              | H   | **Show/Hide All** | Hides the boxes, labels, masks and crop frames if any of them are shown, otherwise shows all of them |
 
 #### Image navigation shortcuts
 | Windows | Linux | macOS | Action | Description |

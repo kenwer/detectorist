@@ -311,7 +311,7 @@
         <item>
          <widget class="QGroupBox" name="crop_info_group_box">
           <property name="title">
-           <string>Crop (Export)</string>
+           <string>Crop</string>
           </property>
           <layout class="QGridLayout" name="grdlyt_crop">
            <item row="0" column="0" colspan="2">
@@ -581,6 +581,7 @@
     <addaction name="toggle_masks_action"/>
     <addaction name="toggle_boxes_action"/>
     <addaction name="toggle_labels_action"/>
+    <addaction name="toggle_crop_frames_action"/>
     <addaction name="separator"/>
     <addaction name="toggle_all_overlays_action"/>
     <addaction name="separator"/>
@@ -760,12 +761,32 @@
     <bool>true</bool>
    </property>
   </action>
+  <action name="toggle_crop_frames_action">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="checked">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Show Crop Frames</string>
+   </property>
+   <property name="toolTip">
+    <string>Toggles the frames of the crops set in the Crop panel</string>
+   </property>
+   <property name="shortcut">
+    <string>C</string>
+   </property>
+   <property name="shortcutVisibleInContextMenu">
+    <bool>true</bool>
+   </property>
+  </action>
   <action name="toggle_all_overlays_action">
    <property name="text">
     <string>Show/Hide All</string>
    </property>
    <property name="toolTip">
-    <string>Hides the masks, boxes and labels if any of them is shown, otherwise shows all of them</string>
+    <string>Hides the masks, boxes, labels and crop frames if any of them is shown, otherwise shows all of them</string>
    </property>
    <property name="shortcut">
     <string>H</string>
