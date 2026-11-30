@@ -6,6 +6,7 @@ files, so CI runs them.
 """
 
 import json
+import re
 from datetime import date
 from pathlib import Path
 
@@ -17,6 +18,18 @@ MODELS_DIR = Path(__file__).parent.parent / "models"
 DETECTORS = json.loads((MODELS_DIR / "models.json").read_text())
 CLASSIFIERS = json.loads((MODELS_DIR / "classifiers" / "models.json").read_text())
 URL_PREFIX = "https://github.com/kenwer/detectorist/raw/main/models/"
+
+TAXA = ("fish", "apoidea")  # Spelled out, as a pattern could not tell "sulawesi-fish" from a taxon with a qualifier
+DETECTOR_TASKS = ("detection", "segmentation")
+CLASSIFIER_TASKS = ("classification",)
+
+# Released before the naming convention. Renaming them would have every user
+# download an unchanged model again, so each stays until its next version.
+LEGACY_FILENAMES = {
+    "fish-focus-036-maxsp500-simp05-seg-transformer-2026-11-25.onnx.gz",
+    "apoidea-focus-042-maxsp1000-simp05-seg-transformer-2026-11-22.onnx.gz",
+    "sulawesi-fish-classification-bc2-224-ft-full-fp16-2026-10-17.onnx.gz",
+}
 
 both_manifests = pytest.mark.parametrize(("manifest", "url_prefix"), [
     (DETECTORS, URL_PREFIX),
@@ -55,6 +68,28 @@ def test_names_and_filenames_are_unique_across_both_manifests():
 
     assert len(set(names)) == len(names)
     assert len(set(filenames)) == len(filenames)
+
+
+@pytest.mark.parametrize(("manifest", "tasks"), [
+    (DETECTORS, DETECTOR_TASKS),
+    (CLASSIFIERS, CLASSIFIER_TASKS),
+], ids=["detectors", "classifiers"])
+def test_filenames_follow_the_naming_convention(manifest, tasks):
+    # See "Model names" in DEVELOPMENT.md
+    for entry in manifest:
+        filename = model_filename_from_url(entry["url"])
+        if filename in LEGACY_FILENAMES:
+            continue
+        pattern = (rf"({'|'.join(TAXA)})(-[a-z0-9]+)*-({'|'.join(tasks)})(-[a-z0-9]+)*"
+                   rf"-{re.escape(entry['release_date'])}\.onnx\.gz")
+        assert re.fullmatch(pattern, filename), filename
+
+
+def test_legacy_filenames_are_still_in_use():
+    # A legacy name that was superseded must not excuse a later file
+    filenames = {model_filename_from_url(entry["url"]) for entry in DETECTORS + CLASSIFIERS}
+
+    assert filenames >= LEGACY_FILENAMES
 
 
 @both_manifests

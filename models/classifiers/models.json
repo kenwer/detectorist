@@ -1,6 +1,6 @@
 [
   {
-    "name": "Generic Fish Species Classification",
+    "name": "Fish Species Classification",
     "classifies": ["Fish*"],
     "size_mb": 549,
     "description": "Names the family, genus and species of each detected fish. Knows 15100 species in 3733 genera and 579 families worldwide. Used together with a fish detection or segmentation model.",
@@ -9,7 +9,7 @@
     "supersedes": []
   },
   {
-    "name": "Sulawesi Fish Species Classification",
+    "name": "Fish Species Classification (Sulawesi)",
     "classifies": ["Fish*"],
     "size_mb": 517,
     "description": "Names the family, genus and species of each detected fish. Knows 1196 species in 359 genera and 82 families from the Sulawesi area. Used together with a fish detection or segmentation model.",

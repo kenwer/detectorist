@@ -22,6 +22,7 @@
   - Crops of RAW images name the RAW extension (`IMG_ARW_crop_1.png`), so they no longer overwrite those of a PNG of the same name.
   - Export skips images without detections by default, also on the command line. They are still listed in the detections CSV.
   - Settings files with settings or values this version does not know, such as those of earlier versions, are not imported.
+- Renamed the `Generic Fish Species Classification` model to `Fish Species Classification`, and `Sulawesi Fish Species Classification` to `Fish Species Classification (Sulawesi)`.
 - [Dev] Export writes its files in a `WriteWorker` thread instead of the GUI thread, and the `ImageWorker` is renamed `DecodeWorker`.
 ### Fixed
 - The welcome screen now is readable when using dark mode.

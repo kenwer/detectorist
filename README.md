@@ -218,7 +218,7 @@ detectorist export ~/dives/2026-11-04 \
 
 # Crop each fish of a dive that is identified to family
 detectorist export ~/dives/2026-11-03 --detection-model "Fish Segmentation (Focus-Aware)" \
-    --classification-model "Generic Fish Species Classification" --require family
+    --classification-model "Fish Species Classification" --require family
 ```
 
 The command is `Detectorist.app/Contents/MacOS/Detectorist` on macOS, `Detectorist.exe` in the install folder on Windows, the AppImage on Linux, and `uv run detectorist` from source. `detectorist PATH...` without `export` opens the window with those images loaded.
@@ -296,15 +296,17 @@ Both models are based on the DETR (DEtection TRansformer) architecture.
 The fish models are trained on underwater photos from University of Tübingen field courses. The Apoidea models are trained on photos from iNaturalist.
 
 ### Classification models
-- **Sulawesi Fish Species Classification** - Names the family, genus and species of each detected fish. Knows 1196 species in 359 genera and 82 families. Used together with a fish segmentation model.
-- **Apoidea Species Classification** - Names the family, genus and species of each detected bee or apoid wasp. Knows 3147 species in 377 genera and 11 families. Used together with an Apoidea segmentation model.
+- **Fish Species Classification** - Names the family, genus and species of each detected fish. Knows 15100 species in 3733 genera and 579 families worldwide. Used together with a fish segmentation model.
+- **Fish Species Classification (Sulawesi)** - Names the family, genus and species of each detected fish. Knows 1196 species in 359 genera and 82 families from the Sulawesi area. Used together with a fish segmentation model.
+- **Apoidea Species Classification** - Names the family, genus and species of each detected bee or apoid wasp. Knows 5429 species in 468 genera and 11 families. Used together with an Apoidea segmentation model.
 
-Both classifiers are fine-tuned from BioCLIP 2 (ViT-L/14) and look at a 224px crop around each detection. Their weights are stored as 16-bit floats (FP16), which halves the download size compared to FP32. The FP16 models pick the same species as the full-precision model on 99.9% of validation crops. 8-bit quantization (INT8) agreed on only about 95% and is not used.
+All classifiers are fine-tuned from BioCLIP 2 (ViT-L/14) and look at a 224px crop around each detection. Their weights are stored as 16-bit floats (FP16), which halves the download size compared to FP32. The FP16 models pick the same species as the full-precision model on 99.9% of validation crops. 8-bit quantization (INT8) agreed on only about 95% and is not used.
 
 | Model | Parameters | Precision | Input size | Classifies | Families | Genera | Species |
 |---|---|---|---|---|---|---|---|
-| **Sulawesi Fish Species Classification** | 305.8 M | FP16 | 224px | `Fish*` | 82 | 359 | 1196 |
-| **Apoidea Species Classification** | 308.8 M | FP16 | 224px | `Apoidea*` | 11 | 377 | 3147 |
+| **Fish Species Classification** | 315.6 M | FP16 | 224px | `Fish*` | 579 | 3733 | 15100 |
+| **Fish Species Classification (Sulawesi)** | 305.8 M | FP16 | 224px | `Fish*` | 82 | 359 | 1196 |
+| **Apoidea Species Classification** | 308.1 M | FP16 | 224px | `Apoidea*` | 11 | 468 | 5429 |
 
 
 ## Changelog

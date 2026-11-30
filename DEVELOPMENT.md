@@ -52,6 +52,22 @@ uv run poe install-hooks
 ```
 
 
+## Model names
+
+The models are listed in `models/models.json` (detection models) and `models/classifiers/models.json` (classifiers). The app fetches both from the main branch, so a pushed change reaches users without a release.
+
+- Display name: `<Taxon> <Task> (<Qualifier>)`, e.g. `Fish Species Classification (Sulawesi)`.
+  - Only a model with a narrower scope or a special capability has a qualifier. The broad model of a taxon has none.
+  - Coverage goes into the description. Versions and build details are left out.
+  - Scripts pass display names to `detectorist export`, so renaming a model breaks them.
+- File name: `<taxon>[-<qualifier>]-<task>[-<build details>]-<release date>.onnx.gz`, e.g. `fish-sulawesi-classification-bc2-224-ft-full-fp16-2026-10-17.onnx.gz`.
+  - The task is `detection`, `segmentation` or `classification`.
+  - Settings and species lists refer to models by file name. Do not rename a released file, as every user would download the same model again.
+  - A new version lists the file names it replaces under `supersedes`.
+  - `LEGACY_FILENAMES` in `tests/test_models_manifest.py` lists the released files that predate this convention. Remove a name from it once its model is superseded.
+- Compress models with `gzip -n`, which leaves the original file name and timestamp out of the file. Repacking the same model with the same gzip then gives the same Git LFS object.
+
+
 ## Building distributables
 
 You can build standalone executables for macOS and Windows. The build process uses `poethepoet` to run scripts defined in `pyproject.toml`.
