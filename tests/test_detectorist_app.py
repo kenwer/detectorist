@@ -13,6 +13,8 @@ import csv
 import json
 import os
 import re
+import shutil
+import threading
 import time
 from typing import Any
 
@@ -39,7 +41,7 @@ from detectorist.detection_style import MASK_COLORS
 from detectorist.detector import Detector
 from detectorist.export_dialog import ExportDialog
 from detectorist.export_files import CLASSIFICATION_CSV_NAME, DETECTIONS_CSV_NAME, SETTINGS_JSON_NAME
-from detectorist.export_planner import CropMode
+from detectorist.export_planner import CropMode, ImageFiles, NamePrefix, Require
 from detectorist.image_object import APPLEDOUBLE_MAGIC
 from detectorist.manage_models import ManageModelsDialog
 from detectorist.settings import Settings
@@ -49,6 +51,7 @@ from detectorist.ui_detectorist_app_gui import Ui_DetectoristAppUI
 from detectorist.utils import contract_user_path, file_manager_name
 from tests.fakes import FakeClassifier, make_images
 from tests.qml_scene import bands, crop_rects, highlighted_boxes
+from tests.tiny_models import CLASSIFY_MODEL
 
 IMAGE_SIZE = (200, 100)
 FISH = Detection((20, 20, 40, 40), 0.9, "Fish")
@@ -111,14 +114,18 @@ def answer_the_export_dialog(monkeypatch):
         choices = dict(EXPORT_CHOICES)
         if choices.get("scope") == "selected":
             dialog.ui.rb_selected.setChecked(True)
-        if "crop" in choices:
-            dialog.ui.cb_crop.setChecked(choices["crop"])
+        if "image_files" in choices:
+            buttons = {ImageFiles.CROPS: dialog.ui.rb_crop, ImageFiles.WHOLE: dialog.ui.rb_whole,
+                       ImageFiles.NONE: dialog.ui.rb_no_images}
+            buttons[choices["image_files"]].setChecked(True)
         if "prefix" in choices:
             prefix_class, prefix_taxa = choices["prefix"]
             dialog.ui.cb_prefix_class.setChecked(prefix_class)
             dialog.ui.cb_prefix_taxa.setChecked(prefix_taxa)
-        if "skip_no_detection" in choices:
-            dialog.ui.cb_skip_no_detection.setChecked(choices["skip_no_detection"])
+        if "require" in choices:
+            dialog.ui.require_combo_box.setCurrentIndex(list(Require).index(choices["require"]))
+        if "write_csv" in choices:
+            dialog.ui.cb_csv.setChecked(choices["write_csv"])
         if "output_dir" in choices:
             monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *args, **kwargs: str(choices["output_dir"]))
             dialog.ui.choose_button.click()
@@ -129,20 +136,28 @@ def answer_the_export_dialog(monkeypatch):
         return dialog.result()
 
     monkeypatch.setattr(ExportDialog, "exec", fake_exec)
+    # A second export into the same folder asks before replacing the CSV files of the first
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: next(b for b in box.buttons() if b.text() == "Replace").click())
 
 
 def export(window, **choices):
     """
-    Triggers Export, answers its dialog with the choices (scope, crop, prefix, skip_no_detection, output_dir, cancel)
-    and waits for the export to end, as the window does not block on it.
+    Triggers Export once the models have loaded, answers its dialog with the choices (scope,
+    image_files, prefix, require, write_csv, output_dir, cancel) and waits for the export to
+    end, as the window does not block on it.
     """
     EXPORT_CHOICES.clear()
     EXPORT_CHOICES.update(choices)
+    process_events_until(window.ui.export_action.isEnabled)
     window.ui.export_action.trigger()
+    process_events_until(lambda: not window._export_controller.active)
+
+
+def process_events_until(condition):
     deadline = time.monotonic() + 10
-    while window._exporting and time.monotonic() < deadline:
+    while not condition() and time.monotonic() < deadline:
         QApplication.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 50)
-    assert not window._exporting, "the export did not end"
+    assert condition(), "waited too long"
 
 
 def test_window_lists_the_model_and_its_classes(window):
@@ -633,16 +648,16 @@ def test_export_writes_crops_csv_and_settings(qtbot, window, folder, monkeypatch
 
     export(window)
 
-    assert (output / "Fish_a_crop_1.png").is_file()
-    assert (output / "no-detection_b.png").is_file()
+    # b.png holds nothing, so it is skipped by default
+    assert sorted(path.name for path in output.glob("*.png")) == ["Fish_a_crop_1.png"]
     assert (output / DETECTIONS_CSV_NAME).is_file()
     exported = json.loads((output / SETTINGS_JSON_NAME).read_text())["settings"]
     assert exported["model"]["detection_min_confidence_percent"] == 50
-    assert exported["export"] == {"crop_images": True, "prefix_class": False, "prefix_taxa": True,
-                                  "skip_no_detection": False, "skip_unidentified": False, "detection_class": None}
+    assert exported["export"] == {"image_files": "crops", "name_prefix": "taxa", "require": "detection",
+                                  "write_csv": True, "detection_class": None}
 
     kind, title, text, kwargs = toasts[-1]
-    assert (kind, title, text) == ("success", "Detectorist", "Finished exporting images.")
+    assert (kind, title, text) == ("success", "Detectorist", "Exported 1 image, 1 skipped.")
     assert kwargs["link_text"] == f"Reveal in {file_manager_name()}"
     assert window.ui.open_output_folder_action.isEnabled()
 
@@ -654,11 +669,11 @@ def test_skipping_images_without_detections_counts_them_in_the_toast(qtbot, wind
                                                                      detector_factory, toasts):
     output = open_two_images(qtbot, window, folder, monkeypatch, detector_factory)
 
-    export(window, skip_no_detection=True)
+    export(window, require=Require.DETECTION)
 
     assert sorted(path.name for path in output.glob("*.png")) == ["Fish_a_crop_1.png"]
-    assert toasts[-1][:3] == ("success", "Detectorist", "Finished exporting images, 1 image skipped.")
-    assert window.settings.export_skip_no_detection
+    assert toasts[-1][:3] == ("success", "Detectorist", "Exported 1 image, 1 skipped.")
+    assert window.settings.export_require is Require.DETECTION
 
 
 def test_export_of_the_selection_processes_only_the_selection(qtbot, window, folder, monkeypatch, detector_factory):
@@ -668,7 +683,7 @@ def test_export_of_the_selection_processes_only_the_selection(qtbot, window, fol
     window.ui.image_list_view.selectAll()
     window.ui.image_list_view.selectionModel().select(window.model.index(0), QItemSelectionModel.SelectionFlag.Deselect)
 
-    export(window, scope="selected")
+    export(window, scope="selected", require=Require.NONE)
 
     assert sorted(path.name for path in output.glob("*.png")) == ["no-detection_b.png", "no-detection_c.png"]
 
@@ -686,24 +701,24 @@ def test_quick_export_with_a_classifier_names_the_crops_by_taxon(qtbot, species_
                                                                  detector_factory, toasts):
     output = open_two_images_with_classifier(qtbot, window, folder, monkeypatch, detector_factory)
 
-    export(window)
+    export(window, require=Require.NONE)
 
     assert sorted(path.name for path in output.glob("*.png")) == [
         "Pomacentridae_Amphiprion_ocellaris_a_crop_1.png", "no-detection_b.png"]
-    assert toasts[-1][:3] == ("success", "Detectorist", "Finished exporting images.")
+    assert toasts[-1][:3] == ("success", "Detectorist", "Exported 2 images.")
 
 
 def test_imported_export_choices_start_the_next_export(qtbot, window, folder, monkeypatch, detector_factory, tmp_path):
     open_two_images(qtbot, window, folder, monkeypatch, detector_factory)
     source = tmp_path / "import.json"
-    source.write_text(json.dumps({"settings": {"export": {"crop_images": False, "prefix_class": False, "prefix_taxa": False}}}))
+    source.write_text(json.dumps({"settings": {"export": {"image_files": "whole", "name_prefix": "none"}}}))
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args, **kwargs: (str(source), ""))
     window.ui.import_settings_action.trigger()
 
     export(window)
 
     options = OPENED_DIALOGS[-1].options()
-    assert (options.crop, options.prefix_class, options.prefix_taxa) == (False, False, False)
+    assert (options.image_files, options.name_prefix) == (ImageFiles.WHOLE, NamePrefix.NONE)
 
 
 def test_exports_respect_the_class_filter(qtbot, window, folder, monkeypatch, detector_factory):
@@ -715,7 +730,7 @@ def test_exports_respect_the_class_filter(qtbot, window, folder, monkeypatch, de
     qtbot.waitUntil(lambda: object_count(window) == "2")
     window.ui.class_filter_combo_box.setCurrentText("Crab")
 
-    export(window)
+    export(window, require=Require.NONE)
 
     # Without the filter the higher scoring fish would name both images
     output = folder / "processed"
@@ -781,11 +796,12 @@ def test_cancelling_an_export_stops_it_without_a_success_toast(qtbot, window, fo
 
     export(window)
 
-    assert window.ui.status_bar.currentMessage() == "Exporting images cancelled."
+    assert window.ui.status_bar.currentMessage() == "Export cancelled."
     assert (output / "Fish_a_crop_1.png").is_file()
     assert not (output / "no-detection_b.png").exists()
     assert toasts == []
-    assert not window.ui.open_output_folder_action.isEnabled()
+    # The folder holds what was written before
+    assert window.ui.open_output_folder_action.isEnabled()
 
 
 def test_actions_that_load_images_or_change_settings_are_disabled_during_an_export(qtbot, window, folder, monkeypatch, detector_factory):
@@ -841,15 +857,27 @@ def test_export_with_a_failing_image_finishes_and_warns(qtbot, window, folder, m
     # Broken after it was browsed, so the export fails to load it
     (folder / "a.png").write_bytes(b"not an image any more")
 
-    export(window)
+    export(window, require=Require.NONE)
 
     # The image after the failing one is still exported
     assert (output / "no-detection_b.png").is_file()
     kind, title, text, kwargs = toasts[-1]
-    csv_name = DETECTIONS_CSV_NAME
-    assert (kind, text) == ("warning", f"Finished exporting images, but 1 image failed. See {csv_name} for details.")
+    assert (kind, text) == ("warning", "Exported 1 image, 1 failed: a.png. "
+                                       f"See {DETECTIONS_CSV_NAME} for details.")
     assert kwargs["duration"] == 0
     assert kwargs["link_text"] == f"Reveal in {file_manager_name()}"
+
+
+def test_failures_do_not_point_to_the_csv_of_an_earlier_export(qtbot, window, folder, monkeypatch, detector_factory,
+                                                               toasts):
+    output = open_two_images(qtbot, window, folder, monkeypatch, detector_factory)
+    export(window)
+    (folder / "a.png").write_bytes(b"not an image any more")
+
+    export(window, require=Require.NONE, write_csv=False)
+
+    assert (output / DETECTIONS_CSV_NAME).is_file()
+    assert toasts[-1][2] == "Exported 1 image, 1 failed: a.png."
 
 
 def test_export_that_cannot_write_its_output_reports_it_and_restores_the_actions(qtbot, window, folder, monkeypatch, detector_factory, toasts):
@@ -1688,6 +1716,23 @@ def test_classifier_that_fails_to_load_is_reported(qtbot, species_model, window,
     assert toasts[0][:3] == ("error", "Classifier error", "Error loading classifier: not a classifier")
 
 
+def test_export_goes_without_a_classifier_that_failed_to_load(qtbot, species_model, window, folder, monkeypatch,
+                                                              detector_factory, classifier_factory, toasts):
+    output = open_two_images(qtbot, window, folder, monkeypatch, detector_factory)
+    classifier_factory.error = OSError("not a classifier")
+    window.ui.classifier_combo_box.setCurrentIndex(1)
+    qtbot.waitUntil(lambda: len(toasts) == 1)
+
+    export(window)
+
+    assert sorted(path.name for path in output.iterdir()) == sorted(
+        ["Fish_a_crop_1.png", DETECTIONS_CSV_NAME, SETTINGS_JSON_NAME])
+    exported = json.loads((output / SETTINGS_JSON_NAME).read_text())["settings"]
+    assert exported["model"]["classification_model"] is None
+    # Still the choice for the next start
+    assert window.settings.classification_model == species_model
+
+
 def test_export_with_a_classifier_writes_the_classification_csv(qtbot, species_model, window, folder, monkeypatch, detector_factory):
     output = open_two_images(qtbot, window, folder, monkeypatch, detector_factory)
     window.ui.classifier_combo_box.setCurrentIndex(1)
@@ -1825,15 +1870,36 @@ def test_choosing_no_classifier_is_remembered_across_models(qtbot, species_model
 def test_export_without_crop_copies_the_whole_images(qtbot, window, folder, monkeypatch, detector_factory):
     output = open_two_images(qtbot, window, folder, monkeypatch, detector_factory)
 
-    export(window, crop=False)
+    export(window, image_files=ImageFiles.WHOLE, require=Require.NONE)
 
     assert sorted(path.name for path in output.glob("*.png")) == ["Fish_a.png", "no-detection_b.png"]
+
+
+def test_export_without_image_files_writes_only_the_csv_and_settings(qtbot, window, folder, monkeypatch,
+                                                                     detector_factory, toasts):
+    output = open_two_images(qtbot, window, folder, monkeypatch, detector_factory)
+
+    export(window, image_files=ImageFiles.NONE, require=Require.DETECTION)
+
+    assert sorted(path.name for path in output.iterdir()) == [DETECTIONS_CSV_NAME, SETTINGS_JSON_NAME]
+    assert toasts[-1][:3] == ("success", "Detectorist", "Exported 2 images.")
+
+
+def test_export_without_csv_files_remembers_the_choice(qtbot, window, folder, monkeypatch, detector_factory, settings):
+    output = open_two_images(qtbot, window, folder, monkeypatch, detector_factory)
+
+    export(window, write_csv=False)
+
+    assert sorted(path.name for path in output.iterdir()) == ["Fish_a_crop_1.png", SETTINGS_JSON_NAME]
+    assert settings.export_write_csv is False
+    recorded = json.loads((output / SETTINGS_JSON_NAME).read_text())["settings"]["export"]
+    assert recorded["write_csv"] is False
 
 
 def test_export_without_a_prefix_keeps_the_names(qtbot, window, folder, monkeypatch, detector_factory):
     output = open_two_images(qtbot, window, folder, monkeypatch, detector_factory)
 
-    export(window, prefix=(False, False))
+    export(window, prefix=(False, False), require=Require.NONE)
 
     assert sorted(path.name for path in output.glob("*.png")) == ["a_crop_1.png", "b.png"]
 
@@ -1859,15 +1925,78 @@ def test_cancelling_the_export_dialog_writes_nothing(qtbot, window, folder, monk
     assert not output.exists()
 
 
+def test_a_closed_export_dialog_is_deleted(qtbot, window, folder, monkeypatch, detector_factory):
+    open_two_images(qtbot, window, folder, monkeypatch, detector_factory)
+
+    export(window, cancel=True)
+
+    qtbot.waitUntil(lambda: not window.findChildren(ExportDialog))
+
+
+def test_a_download_finishing_behind_the_export_dialog_changes_the_models_after_the_export(
+        qtbot, models_dir, make_window, folder, monkeypatch, detector_factory, settings):
+    settings.classification_model = "tiny-classify.onnx"  # chosen, but not installed
+    window = make_window()
+    output = open_two_images(qtbot, window, folder, monkeypatch, detector_factory)
+    answer = ExportDialog.exec
+
+    def exec_while_a_download_finishes(dialog):
+        (models_dir / "classifiers").mkdir()
+        shutil.copy(CLASSIFY_MODEL, models_dir / "classifiers" / "tiny-classify.onnx")
+        window._model_downloader.download_finished.emit("tiny-classify.onnx")
+        return answer(dialog)
+
+    monkeypatch.setattr(ExportDialog, "exec", exec_while_a_download_finishes)
+    export(window)
+
+    exported = json.loads((output / SETTINGS_JSON_NAME).read_text())["settings"]
+    assert exported["model"]["classification_model"] is None
+    assert not (output / CLASSIFICATION_CSV_NAME).exists()
+    assert window.ui.classifier_combo_box.currentData() == "tiny-classify.onnx"
+
+
+def test_export_waits_for_the_detection_model_to_load(qtbot, make_window, folder, monkeypatch, detector_factory):
+    release = threading.Event()
+
+    def load_when_released(path):
+        release.wait(10)
+        return detector_factory(path)
+
+    window = make_window(detector_factory=load_when_released, wait_for_model=False)
+    make_images(folder, ["a.png"], IMAGE_SIZE)
+    try:
+        open_folder(window, folder, monkeypatch)
+        assert not window.ui.export_action.isEnabled()
+    finally:
+        release.set()
+
+    qtbot.waitUntil(window.ui.export_action.isEnabled)
+
+
+def test_an_export_dialog_that_fails_to_open_leaves_the_actions_enabled(
+        qtbot, window, folder, monkeypatch, detector_factory):
+    open_two_images(qtbot, window, folder, monkeypatch, detector_factory)
+
+    def fail(_dialog):
+        raise RuntimeError("no dialog")
+
+    monkeypatch.setattr(ExportDialog, "exec", fail)
+    with pytest.raises(RuntimeError, match="no dialog"):
+        window.export_with_dialog()
+
+    assert window.ui.export_action.isEnabled()
+    assert window.ui.open_folder_action.isEnabled()
+
+
 def test_export_choices_are_remembered_for_the_next_export(qtbot, window, folder, monkeypatch, detector_factory, settings):
     open_two_images(qtbot, window, folder, monkeypatch, detector_factory)
-    export(window, crop=False, prefix=(False, False))
+    export(window, image_files=ImageFiles.NONE, prefix=(False, False))
 
     export(window)
 
     options = OPENED_DIALOGS[-1].options()
-    assert (options.crop, options.prefix_class, options.prefix_taxa) == (False, False, False)
-    assert (settings.export_crop_images, settings.export_prefix_class, settings.export_prefix_taxa) == (False, False, False)
+    assert (options.image_files, options.name_prefix) == (ImageFiles.NONE, NamePrefix.NONE)
+    assert (settings.export_image_files, settings.export_name_prefix) == (ImageFiles.NONE, NamePrefix.NONE)
 
 
 def test_export_starts_with_taxa_only(qtbot, species_model, window, folder, monkeypatch, detector_factory):
@@ -1876,7 +2005,7 @@ def test_export_starts_with_taxa_only(qtbot, species_model, window, folder, monk
     export(window, cancel=True)
 
     options = OPENED_DIALOGS[-1].options()
-    assert (options.prefix_class, options.prefix_taxa) == (False, True)
+    assert options.name_prefix is NamePrefix.TAXA
 
 
 def test_export_dialog_previews_the_shown_image(qtbot, window, folder, monkeypatch, detector_factory):
@@ -1884,9 +2013,95 @@ def test_export_dialog_previews_the_shown_image(qtbot, window, folder, monkeypat
 
     export(window, cancel=True)
 
-    preview = OPENED_DIALOGS[-1].ui.preview_label.text()
-    assert "    Fish_a_crop_1.png\n" in preview
-    assert f"    {DETECTIONS_CSV_NAME}\n" in preview
+    tree = OPENED_DIALOGS[-1].ui.preview_tree
+    for text in ("Fish_a_crop_1.png", DETECTIONS_CSV_NAME):
+        assert tree.findItems(text, Qt.MatchFlag.MatchExactly | Qt.MatchFlag.MatchRecursive)
+
+
+def preview_has(text) -> bool:
+    tree = OPENED_DIALOGS[-1].ui.preview_tree
+    return bool(tree.findItems(text, Qt.MatchFlag.MatchExactly | Qt.MatchFlag.MatchRecursive))
+
+
+def test_export_dialog_counts_the_images_until_the_shown_one_is_detected(
+        qtbot, make_window, folder, monkeypatch, detector_factory):
+    release = threading.Event()
+    detector_factory.on_detect = lambda _name: release.wait(10)
+    window = make_window()
+    make_images(folder, ["a.png"], IMAGE_SIZE)
+    detector_factory.detections_by_file["a.png"] = [FISH]
+    try:
+        open_folder(window, folder, monkeypatch)
+        qtbot.waitUntil(lambda: window.ui.image_view.image is not None)
+        export(window, cancel=True)
+        assert preview_has("1 image")
+    finally:
+        release.set()
+
+
+def test_export_dialog_counts_the_images_until_the_shown_one_is_named(
+        qtbot, species_model, make_window, folder, monkeypatch, detector_factory):
+    release = threading.Event()
+    classifier = FakeClassifier()
+    monkeypatch.setattr(classifier, "on_classify", lambda: release.wait(10))
+    window = make_window(classifier_factory=lambda *_args: classifier)
+    try:
+        open_two_images_with_classifier(qtbot, window, folder, monkeypatch, detector_factory)
+        export(window, cancel=True)
+        assert preview_has("2 images")
+    finally:
+        release.set()
+
+    qtbot.waitUntil(lambda: not window._pending_boxes())
+    export(window, cancel=True)
+    assert preview_has("Pomacentridae_Amphiprion_ocellaris_a_crop_1.png")
+
+
+def test_export_crops_with_the_crop_frames_hidden(qtbot, window, folder, monkeypatch, detector_factory):
+    output = open_two_images(qtbot, window, folder, monkeypatch, detector_factory)
+    window.ui.toggle_crop_frames_action.setChecked(False)
+
+    export(window, image_files=ImageFiles.CROPS)
+
+    assert (output / "Fish_a_crop_1.png").is_file()
+    summary = OPENED_DIALOGS[-1].ui.crop_summary_label.text()
+    assert summary == f"Each object individually, {window.ui.crop_ratio_combo_box.currentText()}, 0% padding"
+
+
+def test_export_dialog_names_the_model_and_confidence(qtbot, window, folder, monkeypatch, detector_factory):
+    open_two_images(qtbot, window, folder, monkeypatch, detector_factory)
+
+    export(window, cancel=True)
+
+    summary = OPENED_DIALOGS[-1].ui.detection_summary_label.text()
+    assert summary == f"{window.ui.model_select_combo_box.currentText()}, \u2265\N{NO-BREAK SPACE}50%"
+
+
+def test_export_waits_for_the_classifier_and_records_the_species_it_knows(
+        qtbot, species_model, make_window, folder, monkeypatch, detector_factory, settings):
+    settings.classification_species_lists = {species_model: species_list("Amphiprion_ocellaris", "Scarus_iseri")}
+    release = threading.Event()
+
+    def load_when_released(*_args):
+        release.wait(10)
+        return FakeClassifier()
+
+    window = make_window(classifier_factory=load_when_released)
+    open_two_images(qtbot, window, folder, monkeypatch, detector_factory)
+    window.ui.classifier_combo_box.setCurrentIndex(1)
+    try:
+        assert not window.ui.export_action.isEnabled()
+    finally:
+        release.set()
+
+    export(window)
+
+    detector_line, classifier_line = OPENED_DIALOGS[-1].ui.detection_summary_label.text().split("\n")
+    assert detector_line.startswith(window.ui.model_select_combo_box.currentText())
+    assert classifier_line.startswith(window.ui.classifier_combo_box.currentText())
+    assert classifier_line.endswith(", 1 species listed")
+    exported = json.loads((folder / "processed" / SETTINGS_JSON_NAME).read_text())["settings"]
+    assert exported["model"]["classification_species_lists"][species_model]["species"] == ["Amphiprion_ocellaris"]
 
 
 @pytest.mark.parametrize(("widget", "setting"), [
@@ -1965,7 +2180,7 @@ def test_closing_the_window_during_an_export_cancels_it_quietly(qtbot, window, f
 
     export(window)
 
-    assert window.ui.status_bar.currentMessage() == "Exporting images cancelled."
+    assert window.ui.status_bar.currentMessage() == "Export cancelled."
     assert [toast for toast in toasts if toast[0] == "error"] == []
 
 

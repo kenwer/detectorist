@@ -11,10 +11,16 @@
   - Exporting crops as HEIF takes about 40% less time, with files less than 1% larger. The encoder uses the faster `medium` preset instead of `slow`, at the same quality setting.
   - Segmentation takes about 30% less time. Masks are now computed with an optimized test that gives the same results.
 - Improved Export:
+  - `Export Images...` in the File menu is now `Export...`.
+  - Export can write image files, CSV files or both.
+  - The Export dialog names the models and confidences the export uses.
+  - The Export dialog asks before replacing the CSV files of an earlier export.
   - The `Crop (Export)` panel is now `Crop`. `Show Crop Frames` in the View menu (`C`) hides the crop frames.
   - Crops have the aspect ratio of the detection frame and no padding by default, also on the command line.
+  - Long file names in the Export preview are shortened in the middle, the tooltip shows them in full.
   - Crops are always numbered, by the Detection number in the classification CSV (`_crop_1`). Earlier exports numbered them from 0, and left a single crop unnumbered.
   - Crops of RAW images name the RAW extension (`IMG_ARW_crop_1.png`), so they no longer overwrite those of a PNG of the same name.
+  - Export skips images without detections by default, also on the command line. They are still listed in the detections CSV.
   - Settings files with settings or values this version does not know, such as those of earlier versions, are not imported.
 - [Dev] Export writes its files in a `WriteWorker` thread instead of the GUI thread, and the `ImageWorker` is renamed `DecodeWorker`.
 ### Fixed

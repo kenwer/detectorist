@@ -37,7 +37,7 @@ from .export_run import ExportRun, ExportWriter
 from .image_object import ImageObject
 from .inference_worker import InferenceWorker
 from .jobs import ClassifierId, ClassifyJob, DecodeJob, DetectJob, DisplayJob, Job, ShowRequest, WriteJob
-from .model_loader import ModelLoader, Models
+from .model_loader import ModelLoader, Models, ModelState
 from .structures import Box, Detection, Taxonomy
 from .utils import physical_memory_bytes
 from .write_worker import WriteWorker
@@ -204,6 +204,11 @@ class Pipeline(QObject):
         """Drops the classifier and the names it gave."""
         self._drop_classifier()
         self._schedule()
+
+    @property
+    def models_ready(self) -> bool:
+        """Whether the detector has loaded and no classifier is still loading."""
+        return self._detector.state is ModelState.LOADED and self._classifier.state is not ModelState.LOADING
 
     @property
     def classifier(self):

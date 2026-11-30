@@ -19,7 +19,7 @@ from typing import Any
 from detectorist import __version__
 
 from .export_files import SETTINGS_JSON_NAME
-from .export_planner import ASPECT_RATIOS, CropMode, aspect_ratio_setting
+from .export_planner import ASPECT_RATIOS, CropMode, ImageFiles, NamePrefix, Require, aspect_ratio_setting
 from .settings import Setting, Settings
 
 EXPORT_COMMAND = "export"
@@ -147,21 +147,19 @@ def build_export_parser() -> argparse.ArgumentParser:
                       help="correct the camera's exposure bias in the exported images (default on)")
 
     export = parser.add_argument_group("exported files")
-    whole = export.add_mutually_exclusive_group()
-    whole.add_argument("--crop", dest="crop_images", action="store_const", const=True,
-                       help="write the crops (default)")
-    whole.add_argument("--whole-images", dest="crop_images", action="store_const", const=False,
-                       help="copy the images whole instead of cropping them")
-    export.add_argument("--prefix-class", action=argparse.BooleanOptionalAction,
-                        help="start file names with the detected class (default off)")
-    export.add_argument("--prefix-taxa", action=argparse.BooleanOptionalAction,
-                        help="start file names with the identified taxa, or the class without a classifier "
-                             "(default on)")
-    export.add_argument("--skip-no-detection", action=argparse.BooleanOptionalAction,
-                        help="write no file for images without detections (default off)")
-    export.add_argument("--skip-unidentified", action=argparse.BooleanOptionalAction,
-                        help="with --skip-no-detection and a classifier, also leave out detections not "
-                             "identified to family (default off)")
+    export.add_argument("--image-files", choices=[files.value for files in ImageFiles],
+                        help="write the crops, copy the images whole, or write no image files "
+                             f"(default {Settings.export_image_files.default})")
+    export.add_argument("--require", choices=[require.value for require in Require],
+                        help="what an image file is written for: any image (none), images with a detection, or "
+                             "detections identified to family, which takes a classification model. The detections "
+                             f"CSV lists all images either way (default {Settings.export_require.default}).")
+    export.add_argument("--name-prefix", choices=[prefix.value for prefix in NamePrefix],
+                        help="start file names with the detection class, such as Fish_in-focus, the taxa (family, "
+                             "genus and species), both, or neither. Without a classification model, the class "
+                             f"stands in for the taxa (default {Settings.export_name_prefix.default}).")
+    export.add_argument("--csv", dest="write_csv", action=argparse.BooleanOptionalAction,
+                        help="write the detections and, with a classification model, classification CSV (default on)")
     return _with_version(parser)
 
 
@@ -173,11 +171,10 @@ _SETTING_OPTIONS: dict[str, Setting[Any]] = {
     "crop_aspect": Settings.crop_aspect_ratio,
     "crop_padding": Settings.crop_padding_percent,
     "exposure_correction": Settings.image_correct_exposure,
-    "crop_images": Settings.export_crop_images,
-    "prefix_class": Settings.export_prefix_class,
-    "prefix_taxa": Settings.export_prefix_taxa,
-    "skip_no_detection": Settings.export_skip_no_detection,
-    "skip_unidentified": Settings.export_skip_unidentified,
+    "image_files": Settings.export_image_files,
+    "require": Settings.export_require,
+    "name_prefix": Settings.export_name_prefix,
+    "write_csv": Settings.export_write_csv,
     "detection_class": Settings.export_detection_class,
 }
 

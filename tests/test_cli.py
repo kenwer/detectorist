@@ -50,9 +50,11 @@ def test_export_takes_paths_and_output():
     ["photos", "-o", "out", "--crop-padding", "ten"],
     ["photos", "-o", "out", "--crop-aspect", "7:5"],
     ["photos", "-o", "out", "--crop-mode", "union"],
-    ["photos", "-o", "out", "--crop", "--whole-images"],
+    ["photos", "-o", "out", "--image-files", "whole-images"],
     ["photos", "-o", "out", "--detection-class", "Fish", "--all-classes"],
     ["photos", "-o", "out", "--species-list", "list.txt", "--no-species-list"],
+    ["photos", "-o", "out", "--name-prefix", "taxa+class"],
+    ["photos", "-o", "out", "--require", "order"],
 ])
 def test_bad_export_usage_exits_with_the_error_status(argv, capsys):
     with pytest.raises(SystemExit) as exit_info:
@@ -65,8 +67,8 @@ def test_bad_export_usage_exits_with_the_error_status(argv, capsys):
 def test_export_options_become_setting_overrides():
     args = parse_export_args([
         "photos", "-o", "out", "--min-detection-conf", "40", "--min-taxon-conf", "55", "--crop-mode", "most-centered",
-        "--crop-aspect", "3:2", "--crop-padding", "0", "--no-exposure-correction", "--whole-images", "--prefix-class",
-        "--no-prefix-taxa", "--skip-no-detection", "--no-skip-unidentified", "--detection-class", "Fish"])
+        "--crop-aspect", "3:2", "--crop-padding", "0", "--no-exposure-correction", "--image-files", "whole",
+        "--name-prefix", "class+taxa", "--require", "family", "--detection-class", "Fish"])
 
     assert args.overrides == {
         Settings.detection_min_confidence_percent: 40,
@@ -75,13 +77,15 @@ def test_export_options_become_setting_overrides():
         Settings.crop_aspect_ratio: "3:2",
         Settings.crop_padding_percent: 0,
         Settings.image_correct_exposure: False,
-        Settings.export_crop_images: False,
-        Settings.export_prefix_class: True,
-        Settings.export_prefix_taxa: False,
-        Settings.export_skip_no_detection: True,
-        Settings.export_skip_unidentified: False,
+        Settings.export_image_files: "whole",
+        Settings.export_name_prefix: "class+taxa",
+        Settings.export_require: "family",
         Settings.export_detection_class: "Fish",
     }
+
+
+def test_no_csv_leaves_out_the_csv_files():
+    assert parse_export_args(["p", "-o", "o", "--no-csv"]).overrides == {Settings.export_write_csv: False}
 
 
 def test_options_left_out_set_nothing():

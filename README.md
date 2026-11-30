@@ -37,7 +37,7 @@ Detectorist is the right tool for you if you:
 - **screen large image sets for the animals you study**, such as the several thousand photos of a dive or a field day. A detection model locates every fish or Apoidea individual, tells sharp from out-of-focus ones, and separates the images with detections from those without.
 - **need standardized crops of each detection**, with a fixed aspect ratio and padding, for photo-identification of individuals or as training data for other models.
 - **want to know which species you photographed.** A classifier assigns a family, genus and species to each detection and names it down to the deepest rank that reaches a user-set confidence threshold.
-- **want to analyze the results further**, e.g. in R or Python. Each export writes CSV files with the detections and, with a classifier, the name and score at each rank. A settings file records the models and thresholds used, so the analysis can be reproduced.
+- **want to analyze the results further**, e.g. in R or Python. Each export can write CSV files with the detections and, with a classifier, the name and score at each rank. A settings file records the models and thresholds used, so the analysis can be reproduced.
 
 Note: The classifiers only know the species they were trained on (see [AI model info](#ai-model-info)). The identifications are suggestions to be verified by an expert.
 
@@ -87,15 +87,17 @@ Updates: at every start the app checks for updates. When a newer version is avai
 -   Click on an image item in the list on the left or use the arrow keys to navigate through the image set.
 -   Use the slider and spin-box on the right to adjust the **Confidence** threshold. Detections will update automatically.
     - The Confidence threshold specifies the minimum confidence how sure the model must be about detecting an object before it reports that detection.
--   Optionally configure the crop mode, aspect ratio and padding, then choose `Export Images...` in the File menu (`Ctrl+E`). The Export dialog previews the files and lets you choose:
+-   Optionally configure the crop mode, aspect ratio and padding in the `Crop` panel. Frames show the crops on the image, unless hidden with `Show Crop Frames` in the View menu (`C`).
+-   Choose `Export...` in the File menu (`Ctrl+E`). The Export dialog names the models and confidences used, previews the files and lets you choose:
     - All images, or only the selected ones.
-    - Whether to skip images without detections and, with a classifier, also crops not identified to family. Skipped images are still listed in `detectorist-detections.csv`, marked `skipped`.
-    - Whether to crop each detection (`Fish_IMG_0042_crop_1.jpg`, from a RAW image `Fish_IMG_0042_ARW_crop_1.png`) or copy the whole image (`Fish_IMG_0042.jpg`).
+    - Which image files to write: crops of the detections (`Fish_IMG_0042_crop_1.jpg`, from a RAW image `Fish_IMG_0042_ARW_crop_1.png`), the whole images copied unchanged (`Fish_IMG_0042.jpg`), or none.
+    - Whether to write the detections and, with a classifier, the classification as CSV files (the default).
+    - What to write image files for: all images, images with detections (the default) or, with a classifier, only detections identified to family. Images left out are still listed in `detectorist-detections.csv`, if written, marked `skipped`.
     - What the file names start with: the class, the taxa (with a classifier), both, or nothing (`Fish_in-focus_Pomacentridae_Amphiprion_ocellaris_IMG_0042_crop_1.jpg`). Taxa name every rank that reaches the taxon confidence and `unidentified` for the rest (`Pomacentridae_Amphiprion_unidentified_IMG_0042_crop_1.jpg`). Images without detections start with `no-detection_`.
     - The output folder: a `processed` subdirectory of the image folder, or another folder. The original images are never changed.
     - Only the detections of the class chosen in `Show` are exported, as the dialog notes.
-    - Files from an earlier export are overwritten where the names match and kept otherwise.
-    - Next to the images go `detectorist-detections.csv`, `detectorist-classification.csv` (with a classifier) and `detectorist-settings.json`, which records the settings used, such as models, confidence levels and the Show filter. Import it with `Import Settings...` in the File menu to repeat the export.
+    - Files from an earlier export are overwritten where the names match and kept otherwise. The CSV files are replaced as a whole, so the dialog asks first.
+    - Next to the images go `detectorist-detections.csv` and `detectorist-classification.csv` (with a classifier), unless the CSV files are unchecked, and always `detectorist-settings.json`, which records the settings used, such as models, confidence levels and the Show filter. Import the settings file with `Import Settings...` in the File menu to repeat the export. With the CSV files unchecked, those of an earlier export are kept and may not match the new settings file, as the dialog notes.
 
 ### Species lists
 A species list restricts a classifier to the species known to occur at a site. Pick the species with the button next to the classifier choice, and switch the list on or off with the checkbox. Each classifier keeps its own list.
@@ -174,7 +176,7 @@ One row per image of the export, including images without detections.
 | Highest confidence score | The highest confidence score among the image's exported detections. 0 if there are none. |
 | Class name | The class of that detection. `N/A` if there are no detections, `load-error` if the image could not be loaded, `process-error` if it could not be processed. |
 | Number of detected objects | The number of exported detections in the image. |
-| cropped | `yes` if crops were written, `no` if the whole image was copied, `skipped` if the export options left the image out (see [Typical usage scenario](#typical-usage-scenario)), `n/a` if the image failed. |
+| cropped | `yes` if crops were written, `no` if the whole image was copied, `skipped` if the export options left the image out (see [Typical usage scenario](#typical-usage-scenario)), `csv-only` if the export wrote no image files, `n/a` if the image failed. |
 
 ### Command line
 Detectorist can also export images from a script or a terminal, without opening its window:
@@ -195,15 +197,16 @@ detectorist export PATH... -o DIR [options]
 | `--crop-mode MODE` | `most-confident`, `most-centered`, `each-object` or `best-classification`. |
 | `--crop-aspect RATIO` | `source-image`, `detection-frame`, or a ratio such as `3:2`. |
 | `--crop-padding PCT` | The padding around a crop in percent. |
-| `--whole-images`, `--crop` | Copy the images whole, or crop them. |
-| `--[no-]prefix-class`, `--[no-]prefix-taxa` | What the file names start with. |
-| `--[no-]skip-no-detection`, `--[no-]skip-unidentified` | Which images and detections are left out. |
+| `--image-files FILES` | `crops`, `whole` to copy the images whole, or `none` to write only the CSV and settings files. |
+| `--require LEVEL` | What an image file is written for: any image (`none`), images with a `detection`, or detections identified to `family`, which takes a classification model. The detections CSV lists all images either way. |
+| `--name-prefix PREFIX` | What the file names start with: the detection `class`, the `taxa`, both (`class+taxa`) or `none`. Without a classification model the class stands in for the taxa. |
+| `--[no-]csv` | Whether the CSV files are written. The settings file always is. |
 | `--[no-]exposure-correction` | Whether the camera's exposure bias is corrected. |
 | `--models-dir DIR` | Use the models in another folder. |
 | `-q`, `--quiet` | Print errors only. Progress is printed to stderr otherwise. |
 | `-v`, `--verbose` | Also print the log. |
 
-`detectorist export --help` lists all options with their defaults. The exit status is `0` if all images were exported, `1` if some failed (see `detectorist-detections.csv`), `2` if the export could not run or finish, and `130` if it was interrupted with Ctrl+C.
+`detectorist export --help` lists all options with their defaults. The exit status is `0` if all images were exported, `1` if some failed (their names are printed), `2` if the export could not run or finish, and `130` if it was interrupted with Ctrl+C.
 
 Examples:
 ```
@@ -226,7 +229,7 @@ The shortcuts are also listed in the app's `Help -> Keyboard Shortcuts` menu.
 | --- | --- | --- | --- | --- |
 | Ctrl+O         | Ctrl+O         | ⌘O  | **Open Image(s)...** | Brings up the file dialog to load one or more images |
 | Shift+Ctrl+O   | Shift+Ctrl+O   | ⇧⌘O | **Open Folder...** | Brings up the file dialog to open an entire folder with images |
-| Ctrl+E         | Ctrl+E         | ⌘E  | **Export Images...** | Opens the Export dialog to export all or the selected images, as crops or whole, named by taxon or class |
+| Ctrl+E         | Ctrl+E         | ⌘E  | **Export...** | Opens the Export dialog to export all or the selected images, as crops, whole or as CSV files, named by taxon or class |
 | Shift+Ctrl+M   | Shift+Ctrl+M   | ⇧⌘M | **Manage Models...** | Opens the Manage Models dialog to download, update or remove detection models |
 | Ctrl+Backspace | Ctrl+Backspace | ⌘⌫  | **Clear Image List** | Clears the list of loaded images |
 | Alt+F4         | Ctrl+Q         | ⌘Q  | **Quit** | Quits Detectorist |

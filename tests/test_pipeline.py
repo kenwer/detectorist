@@ -5,6 +5,7 @@ between the Pipeline and its workers are what runs in production. A
 Recorder keeps everything the Pipeline reports.
 """
 
+import csv
 import os
 import threading
 import time
@@ -14,6 +15,7 @@ import numpy as np
 import pytest
 
 from detectorist import inference_worker as inference_worker_module
+from detectorist.export_files import CLASSIFICATION_CSV_NAME, CSV_ENCODING
 from detectorist.export_planner import CropMode, CropSettings, DetectionFilter, ExportOptions
 from detectorist.export_run import ExportWriter
 from detectorist.image_object import ImageObject
@@ -618,9 +620,8 @@ def test_unloading_the_classifier_reports_the_detected_images(qtbot, tmp_path, m
 
 
 def start_export(env, paths, output_dir, threshold=0.5, class_filter=None, with_classification=False):
-    writer = ExportWriter(str(output_dir), ExportOptions(EXPORT_CROP), exposure_correction=False,
-                          with_classification=with_classification, patterns=["Fish"], taxon_confidence=0.0)
-    writer.open()
+    writer = ExportWriter(str(output_dir), ExportOptions(EXPORT_CROP, has_classifier=with_classification),
+                          exposure_correction=False, patterns=["Fish"], settings_json="{}")
     finished, progress = [], []
     env.pipeline.export_finished.connect(finished.append)
     env.pipeline.export_progress.connect(lambda index, total, name: progress.append((index, total, name)))
@@ -653,7 +654,8 @@ def test_export_names_the_detections_it_keeps(qtbot, tmp_path, make_pipeline):
     qtbot.waitUntil(lambda: bool(finished))
 
     assert env.classifiers.classified == [[FISH.box]]
-    assert [row.family for row in finished[0].classification_rows] == ["Pomacentridae"]
+    with open(tmp_path / "out" / CLASSIFICATION_CSV_NAME, newline="", encoding=CSV_ENCODING) as f:
+        assert [row["Family"] for row in csv.DictReader(f)] == ["Pomacentridae"]
 
 
 def test_export_reuses_cached_detections(qtbot, tmp_path, make_pipeline):

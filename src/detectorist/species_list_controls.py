@@ -10,6 +10,7 @@ from .pipeline import Pipeline
 from .species_list_dialog import SpeciesListDialog
 from .species_lists import SpeciesLists
 from .toasts import show_warning_toast
+from .utils import some_of
 
 # Unknown species named in the toast before the rest are only counted
 UNKNOWN_SHOWN = 5
@@ -63,15 +64,24 @@ class SpeciesListControls(QObject):
         filename = self._filename
         if filename and classifier is not None and (unknown := self._lists.fit_to(filename, classifier.species)):
             self._report_unknown(filename, unknown)
-        self._pipeline.set_species(self._lists.applied(filename) if filename else [])
+        self._pipeline.set_species(self._applied())
         self._show()
+
+    def _applied(self) -> list[str]:
+        """The species the chosen classifier is restricted to, empty without a list in effect."""
+        return self._lists.applied(self._filename) if self._filename else []
+
+    def summary(self) -> str:
+        """The list in effect, empty without one."""
+        species = self._applied()
+        return f"{len(species)} species listed" if species else ""
 
     def _show(self) -> None:
         """Summarises the list on the button and shows whether it is on. Both can be changed once loaded."""
         loaded = self._pipeline.classifier is not None
         filename = self._filename
         species = self._lists.get(filename) if filename else []
-        on = filename is not None and bool(species) and self._lists.is_on(filename)
+        on = bool(self._applied())
         self._button.setText(f"{len(species)} species" if on else "All (list off)" if species else "All")
         self._button.setEnabled(loaded)
         with QSignalBlocker(self._check_box):
@@ -102,9 +112,7 @@ class SpeciesListControls(QObject):
         self.apply()
 
     def _report_unknown(self, filename: str, unknown: list[str]) -> None:
-        names = ", ".join(display_name(name) for name in unknown[:UNKNOWN_SHOWN])
-        if len(unknown) > UNKNOWN_SHOWN:
-            names += f" and {len(unknown) - UNKNOWN_SHOWN} more"
+        names = some_of([display_name(name) for name in unknown], UNKNOWN_SHOWN)
         text = (f"{self._classifier_name(filename)} does not know {names}. "
                 f"{'It was' if len(unknown) == 1 else 'They were'} removed from its species list.")
         if not self._lists.get(filename):

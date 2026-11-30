@@ -53,19 +53,73 @@ def test_exports_a_folder_with_the_defaults(export, photos, tmp_path):
 
     assert status == ExitStatus.OK
     assert len(csv_lines(out)) == 4  # header and one row per image
-    # Each object is cropped by default, an image without detections is copied whole and marked
+    # Each object is cropped by default, an image without detections is skipped but keeps its row
     assert sorted(os.listdir(out)) == sorted([
-        "Fish_a_crop_1.png", "no-detection_b.png", "Fish_c_crop_1.png", "Crab_c_crop_2.png", DETECTIONS_CSV_NAME, SETTINGS_JSON_NAME])
+        "Fish_a_crop_1.png", "Fish_c_crop_1.png", "Crab_c_crop_2.png", DETECTIONS_CSV_NAME, SETTINGS_JSON_NAME])
     assert "[3/3] c.png" in printed
-    assert f"Exported 3 images to {out}." in printed
+    assert f"Exported 2 images, 1 skipped. Output folder: {out}" in printed
     used = json.loads((out / SETTINGS_JSON_NAME).read_text())["settings"]
     assert used["model"]["detection_model"] == "tiny-detect.onnx"
     assert used["model"]["detection_min_confidence_percent"] == 75
 
 
+def test_no_images_writes_only_the_csv_and_settings(export, photos, tmp_path):
+    out = tmp_path / "out"
+
+    status, printed = export(str(photos), "-o", str(out), "--image-files", "none")
+
+    assert status == ExitStatus.OK
+    assert sorted(os.listdir(out)) == sorted([DETECTIONS_CSV_NAME, SETTINGS_JSON_NAME])
+    assert len(csv_lines(out)) == 4
+    assert f"Exported 3 images. Output folder: {out}" in printed
+    assert json.loads((out / SETTINGS_JSON_NAME).read_text())["settings"]["export"]["image_files"] == "none"
+
+
+def test_no_csv_writes_the_images_and_settings(export, photos, tmp_path):
+    out = tmp_path / "out"
+
+    status, _ = export(str(photos), "-o", str(out), "--no-csv")
+
+    assert status == ExitStatus.OK
+    assert sorted(os.listdir(out)) == sorted([
+        "Fish_a_crop_1.png", "Fish_c_crop_1.png", "Crab_c_crop_2.png", SETTINGS_JSON_NAME])
+
+
+def test_no_csv_warns_about_the_csv_files_of_an_earlier_export(export, photos, tmp_path):
+    out = tmp_path / "out"
+    _, printed = export(str(photos), "-o", str(out), "--no-csv")
+    assert "Warning" not in printed
+    export(str(photos), "-o", str(out))
+
+    status, printed = export(str(photos), "-o", str(out), "--no-csv")
+
+    assert status == ExitStatus.OK
+    assert "Warning: The CSV files already in the output folder are kept, but may not match" in printed
+
+
+def test_failed_images_are_named_even_if_quiet(export, photos, tmp_path):
+    (photos / "broken.png").write_bytes(b"not a png")
+
+    status, printed = export(str(photos), "-o", str(tmp_path / "out"), "--quiet")
+
+    assert status == ExitStatus.IMAGES_FAILED
+    assert "Could not export broken.png." in printed
+
+
+def test_exporting_nothing_is_an_error_even_if_half_of_it_is_from_the_settings_file(export, photos, tmp_path):
+    first, second = tmp_path / "first", tmp_path / "second"
+    export(str(photos), "-o", str(first), "--no-csv")
+
+    status, printed = export(str(photos), "-o", str(second), "--settings", str(first / SETTINGS_JSON_NAME), "--image-files", "none")
+
+    assert status == ExitStatus.ERROR
+    assert "Nothing to export" in printed
+    assert not second.exists()
+
+
 def test_the_settings_file_repeats_a_run(export, photos, tmp_path):
     first, second = tmp_path / "first", tmp_path / "second"
-    export(str(photos), "-o", str(first), "--min-detection-conf", "85", "--whole-images", "--prefix-class")
+    export(str(photos), "-o", str(first), "--min-detection-conf", "85", "--image-files", "whole", "--name-prefix", "class+taxa")
 
     status, _ = export(str(photos), "-o", str(second), "--settings", str(first / SETTINGS_JSON_NAME))
 
@@ -95,7 +149,7 @@ def test_a_broken_image_fails_alone(export, photos, tmp_path):
 
     assert status == ExitStatus.IMAGES_FAILED
     assert "broken.png,0,load-error,0,n/a" in csv_lines(out)
-    assert f"1 failed, see {DETECTIONS_CSV_NAME}" in printed
+    assert "1 failed" in printed
 
 
 def test_a_model_is_found_by_its_manifest_name(export, photos, tmp_path):
@@ -175,6 +229,36 @@ def test_no_images_is_an_error(export, tmp_path, make_path):
     assert printed.startswith("Error: ")
 
 
+def test_the_image_folder_itself_is_refused_as_output(export, photos):
+    before = sorted(os.listdir(photos))
+
+    for images, out in ((photos, photos), (photos / "a.png", photos), (photos, photos / ".." / photos.name)):
+        status, printed = export(str(images), "-o", str(out))
+
+        assert status == ExitStatus.ERROR
+        assert "other than the image folder" in printed
+        assert "Loading" not in printed
+    assert sorted(os.listdir(photos)) == before
+
+
+def test_a_settings_file_requiring_the_family_takes_a_detection_without_a_classifier(export, photos, tmp_path):
+    path, out = tmp_path / "settings.json", tmp_path / "out"
+    path.write_text(json.dumps({"settings": {"export": {"require": "family"}}}))
+
+    status, printed = export(str(photos), "-o", str(out), "--settings", str(path))
+
+    assert status == ExitStatus.OK
+    assert "1 skipped" in printed
+
+
+def test_requiring_nothing_copies_images_without_detections(export, photos, tmp_path):
+    out = tmp_path / "out"
+
+    export(str(photos), "-o", str(out), "--require", "none")
+
+    assert "no-detection_b.png" in os.listdir(out)
+
+
 def test_the_classifier_names_the_exported_detections(export, photos, tmp_path, species_model):
     out = tmp_path / "out"
 
@@ -233,7 +317,7 @@ def test_resolve_keeps_the_defaults(settings):
     assert settings.crop_aspect_ratio == "detection-frame"
     assert settings.crop_padding_percent == 0
     assert settings.image_correct_exposure is True
-    assert settings.export_crop_images is True
+    assert settings.export_image_files == "crops"
 
 
 def test_options_override_the_settings_file(settings, tmp_path):

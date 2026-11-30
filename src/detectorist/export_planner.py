@@ -51,10 +51,6 @@ NO_DETECTION = "no-detection"  # prefix of an image without detections
 
 _UNSAFE_CHARS = str.maketrans(dict.fromkeys('<>:"/\\|?*', "_"))
 
-type PrefixPart = Literal["class", "taxa"]
-# How the Export preview spells out each part of a file name prefix
-_PLACEHOLDERS: dict[PrefixPart, str] = {"class": "<Class>", "taxa": "<Family>_<Genus>_<Species>"}
-
 
 class CropMode(StrEnum):
     MOST_CONFIDENT_DETECTION = "most-confident"  # box of the detection with the highest detection score
@@ -88,18 +84,66 @@ class DetectionFilter:
                 if d.score >= self.detection_threshold and self.class_filter in (None, d.class_name)]
 
 
+class ImageFiles(StrEnum):
+    """Which image files an export writes."""
+
+    CROPS = "crops"
+    WHOLE = "whole"  # each image copied unchanged
+    NONE = "none"
+
+
+class NamePrefix(StrEnum):
+    """What the names of exported image files start with, see ExportOptions.plan."""
+
+    NONE = "none"
+    CLASS = "class"  # the detection class
+    TAXA = "taxa"  # the identified ranks, see taxon_prefix. Without a classifier, the detection class.
+    CLASS_AND_TAXA = "class+taxa"
+
+    @classmethod
+    def from_flags(cls, has_class: bool, has_taxa: bool) -> NamePrefix:
+        if has_class:
+            return cls.CLASS_AND_TAXA if has_taxa else cls.CLASS
+        return cls.TAXA if has_taxa else cls.NONE
+
+    @property
+    def has_class(self) -> bool:
+        return self in (NamePrefix.CLASS, NamePrefix.CLASS_AND_TAXA)
+
+    @property
+    def has_taxa(self) -> bool:
+        return self in (NamePrefix.TAXA, NamePrefix.CLASS_AND_TAXA)
+
+
+class Require(StrEnum):
+    """What an export requires to write an image file. Images without one are still listed in the detections CSV."""
+
+    NONE = "none"  # images without detections are copied whole
+    DETECTION = "detection"
+    FAMILY = "family"  # a detection identified to family. Without a classifier, a detection.
+
+
 @dataclass(frozen=True)
 class ExportOptions:
-    """How an export crops, names and skips the images."""
+    """What an export writes, and how it names and skips the images."""
 
     crop_settings: CropSettings
     # The defaults are also the Export dialog's first choices, see Settings
-    crop: bool = True  # False copies each image whole
-    prefix_class: bool = False  # names start with the detected class
-    prefix_taxa: bool = True  # then with the identified ranks, see taxon_prefix. Without a classifier, the class.
-    has_classifier: bool = False  # whether a classifier names the detections, which taxa and skip_unidentified take
-    skip_no_detection: bool = False  # plan nothing for an image without detections
-    skip_unidentified: bool = False  # also leave out unidentified detections, see _skips_unidentified
+    image_files: ImageFiles = ImageFiles.CROPS
+    name_prefix: NamePrefix = NamePrefix.TAXA
+    has_classifier: bool = False  # whether a classifier names the detections, which taxa and Require.FAMILY take
+    require: Require = Require.DETECTION
+    write_csv: bool = True  # write the CSV files, the settings file is always written
+
+    @property
+    def effective_require(self) -> Require:
+        """What is required in effect, as the family takes a classifier."""
+        return Require.DETECTION if self.require is Require.FAMILY and not self.has_classifier else self.require
+
+    @property
+    def effective_name_prefix(self) -> NamePrefix:
+        """What names start with in effect. Without a classifier the class stands in for the taxa."""
+        return self.name_prefix if self.has_classifier or self.name_prefix is NamePrefix.NONE else NamePrefix.CLASS
 
     def plan(self, file_name: str, detections: list[Detection], image_height: int, image_width: int,
              taxonomy_by_box: Mapping[Box, Taxonomy]) -> list[PlannedFile]:
@@ -112,32 +156,34 @@ class ExportOptions:
         the RAW extension too (see _crop_ending). Detections come sorted by
         score, as the detector returns them, so n is the rank by score. It is
         counted before any filtering here, so skipped detections leave gaps and
-        a single crop keeps the number of its detection. Without crop, or
+        a single crop keeps the number of its detection. For whole images, or
         without a usable crop rectangle, the whole image is copied once as
         <prefix>_<stem><ext>, named by the detection the crop mode would crop,
         or the top score where the mode crops each object or no box has an area.
 
-        The prefix is the class, then the taxa, as far as prefix_class and
-        prefix_taxa ask for them. Without a classifier the class stands in for
-        the taxa, so the files still sort by what they show. A
+        The prefix is the class, then the taxa, as far as name_prefix asks for
+        them. Without a classifier the class stands in for the taxa, so the
+        files still sort by what they show. A
         detection missing from taxonomy_by_box, because the classifier failed,
         is "unidentified". An image without detections is "no-detection".
 
-        With skip_no_detection, an image without detections plans no file.
-        With skip_unidentified as well, and a classifier, only the detections
-        identified to family at the taxon confidence count, so the crop mode
-        picks among them, and an image without one plans no file either.
+        Unless require is NONE, an image without detections plans no file.
+        With FAMILY, and a classifier, only the detections identified to
+        family at the taxon confidence count, so the crop mode picks among
+        them, and an image without one plans no file either.
+
+        Without image files, no image plans a file.
         """
+        if self.image_files is ImageFiles.NONE:
+            return []
         numbered = list(enumerate(detections, start=1))
-        if self._skips_unidentified():
+        if self.effective_require is Require.FAMILY:
             numbered = [(n, d) for n, d in numbered if self._identified(taxonomy_by_box.get(d.box))]
-        if self.skip_no_detection and not numbered:
+        if self.require is not Require.NONE and not numbered:
             return []
         stem, ext = os.path.splitext(file_name)
 
-        def part_name(part: PrefixPart, detection: Detection) -> str:
-            if part == "class":
-                return safe_name(detection.class_name)
+        def taxa(detection: Detection) -> str:
             taxonomy = taxonomy_by_box.get(detection.box)
             if taxonomy is None:
                 return UNIDENTIFIED
@@ -145,13 +191,13 @@ class ExportOptions:
 
         def name(detection: Detection | None, ending: str) -> str:
             if detection is None:
-                prefix = [NO_DETECTION] if self.prefix_class or self.prefix_taxa else []
+                prefix = [] if self.name_prefix is NamePrefix.NONE else [NO_DETECTION]
             else:
-                prefix = [part_name(part, detection) for part in self._prefix_parts()]
+                prefix = self._prefix(safe_name(detection.class_name), taxa(detection))
             return f"{'_'.join([*prefix, stem])}{ending}"
 
         targets = _plan_crop_targets(numbered, image_height, image_width, self.crop_settings, taxonomy_by_box)
-        if self.crop and targets:
+        if self.image_files is ImageFiles.CROPS and targets:
             return [PlannedFile(rect, name(detection, _crop_ending(ext, number)))
                     for rect, number, detection in targets]
         if not numbered:
@@ -164,35 +210,18 @@ class ExportOptions:
 
     def name_scheme(self, ext: str) -> str:
         """The names plan() gives, with placeholders for the parts that vary, for the Export preview."""
-        prefix = [_PLACEHOLDERS[part] for part in self._prefix_parts()]
-        ending = _crop_ending(ext, "<n>") if self.crop else ext
+        prefix = self._prefix("<Class>", "<Family>_<Genus>_<Species>")
+        ending = _crop_ending(ext, "<n>") if self.image_files is ImageFiles.CROPS else ext
         return f"{'_'.join([*prefix, '<Filename>'])}{ending}"
 
     def _identified(self, taxonomy: Taxonomy | None) -> bool:
         """Whether the classifier named a detection to at least its family, see identified_ranks."""
         return taxonomy is not None and bool(identified_ranks(taxonomy, self.crop_settings.taxon_confidence))
 
-    def _skips_unidentified(self) -> bool:
-        """
-        Whether plan() leaves out unidentified detections. An image without
-        detections has none identified either, so this takes skip_no_detection,
-        and a classifier to identify them.
-        """
-        return self.skip_no_detection and self.skip_unidentified and self.has_classifier
-
-    def _taxa_apply(self) -> bool:
-        """Whether names hold taxa, which takes a classifier."""
-        return self.prefix_taxa and self.has_classifier
-
-    def _prefix_parts(self) -> list[PrefixPart]:
+    def _prefix(self, class_name: str, taxa: str) -> list[str]:
         """What the name of a detection starts with (see plan), shared with name_scheme() so the two agree."""
-        taxa = self._taxa_apply()
-        parts: list[PrefixPart] = []
-        if self.prefix_class or (self.prefix_taxa and not taxa):
-            parts.append("class")
-        if taxa:
-            parts.append("taxa")
-        return parts
+        prefix = self.effective_name_prefix
+        return [*([class_name] if prefix.has_class else []), *([taxa] if prefix.has_taxa else [])]
 
 
 def plan_crops(detections: list[Detection], image_height: int, image_width: int, settings: CropSettings,

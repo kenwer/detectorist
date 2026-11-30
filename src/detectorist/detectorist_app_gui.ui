@@ -626,7 +626,7 @@
     <bool>false</bool>
    </property>
    <property name="text">
-    <string>Export Images...</string>
+    <string>Export...</string>
    </property>
    <property name="shortcut">
     <string>Ctrl+E</string>

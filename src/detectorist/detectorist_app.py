@@ -3,7 +3,6 @@ import logging
 import os
 import sys
 from collections.abc import Callable, Sequence, Set
-from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -16,18 +15,24 @@ from PySide6.QtCore import (
     Qt,
     QTimer,
 )
-from PySide6.QtGui import QCloseEvent, QDragEnterEvent, QDragMoveEvent, QDropEvent, QKeyEvent, QKeySequence
+from PySide6.QtGui import (
+    QActionGroup,
+    QCloseEvent,
+    QDragEnterEvent,
+    QDragMoveEvent,
+    QDropEvent,
+    QKeyEvent,
+    QKeySequence,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
-    QDialog,
     QFileDialog,
     QLabel,
     QMainWindow,
     QMenu,
     QMessageBox,
     QProgressBar,
-    QProgressDialog,
 )
 
 from detectorist import __version__
@@ -37,18 +42,9 @@ from .classifier import Classifier, class_matches, detections_to_classify
 from .detection_style import taxon_styles
 from .detector import Detector
 from .enum_button_group import EnumButtonGroup
-from .export_dialog import ExportDialog, PreviewImage
-from .export_files import CLASSIFICATION_CSV_NAME, DETECTIONS_CSV_NAME, SETTINGS_JSON_NAME
-from .export_planner import (
-    ASPECT_RATIOS,
-    CropMode,
-    CropSettings,
-    DetectionFilter,
-    ExportOptions,
-    aspect_ratio_setting,
-    plan_crops,
-)
-from .export_run import ExportResult, ExportWriter
+from .export_controller import ExportController
+from .export_dialog import ExportRequest, PreviewImage
+from .export_planner import ASPECT_RATIOS, CropMode, CropSettings, aspect_ratio_setting, plan_crops
 from .image_list_model import ImageListModel
 from .image_object import (
     ImageObject,
@@ -111,13 +107,6 @@ NO_MODELS_MESSAGE = "No models available<br/>Use File -> Download Models"
 # image budget holds: on 16 GB of RAM about 7 per side of a 33 MP image.
 PREFETCH_PER_SIDE = 16
 
-@dataclass
-class _RunningExport:
-    """An export the window started, until the Pipeline reports its end."""
-    progress_dialog: QProgressDialog
-    output_dir: str
-    classifier_filename: str | None  # the classifier the run names with, None for none
-
 
 class _Ui(Ui_DetectoristAppUI):
     """The generated UI with the widgets that the app adds after setupUi, so they are typed."""
@@ -173,7 +162,7 @@ class DetectoristApp(QMainWindow):
         # When the Manage Models dialog is open it reports download progress
         # itself, so app-level toasts are suppressed to avoid double feedback.
         self._models_dialog_open = False
-        self._running_export: _RunningExport | None = None  # the export under way, which keeps the actions locked
+        self._model_refresh_held = False  # whether the model list changed while an export was active
         self._shortcuts_dialog: ShortcutsDialog | None = None
 
         # Ensure opener is registered (otherwise the native code will segfault)
@@ -340,10 +329,21 @@ class DetectoristApp(QMainWindow):
         self._species_list_controls = SpeciesListControls(
             self.ui.species_list_button, self.ui.species_list_check_box, self.pipeline,
             SpeciesLists(self.settings, self._model_downloader.successor_of), self._model_name, self)
-        # Queue export progress to the window so the progress dialog cannot re-enter the Pipeline
-        self.pipeline.export_progress.connect(self._on_export_progress, Qt.ConnectionType.QueuedConnection)
-        self.pipeline.export_finished.connect(self._on_export_finished)
-        self.pipeline.export_failed.connect(self._on_export_failed)
+        # Those that load other images, change the settings or start a second export
+        self._export_locked_actions = QActionGroup(self)
+        self._export_locked_actions.setExclusionPolicy(QActionGroup.ExclusionPolicy.None_)
+        for action in (self.ui.recent_folders_menu.menuAction(), self.ui.import_settings_action,
+                       self.ui.reset_settings_action, self.ui.manage_models_action,
+                       self.ui.open_images_action, self.ui.open_folder_action, self.ui.export_action,
+                       self.ui.remove_selected_images_from_list_action, self.ui.clear_image_list_action):
+            self._export_locked_actions.addAction(action)
+        self._export_controller = ExportController(self.pipeline, self.settings, self)
+        self._export_controller.active_changed.connect(self._on_export_active_changed)
+        self._export_controller.finished.connect(self._set_last_output_dir)
+        # After the species list is fitted to the classifier, which the settings file of an export records
+        self.pipeline.classifier_loaded.connect(self._update_export_action_state)
+        self.pipeline.classifier_error.connect(self._update_export_action_state)
+        self.model.modelReset.connect(self._update_export_action_state)
         self.ui.model_select_combo_box.currentIndexChanged.connect(self.on_model_selected)
         self.ui.classifier_combo_box.currentIndexChanged.connect(self._on_classifier_chosen)
         self.ui.class_filter_combo_box.currentIndexChanged.connect(self.on_class_filter_changed)
@@ -523,10 +523,6 @@ class DetectoristApp(QMainWindow):
         self._show_placeholder("Loading Images...")
         self.model.setImagePaths(supported_files)
         QApplication.processEvents() # Ensure UI updates
-
-        # Enable actions that operate on all loaded images (only if a model is available)
-        can_run = self.ui.model_select_combo_box.count() > 0 and not self._exporting
-        self.ui.export_action.setEnabled(can_run)
 
         # Select the first image in the list view
         first_file_path = supported_files[0]
@@ -710,10 +706,6 @@ class DetectoristApp(QMainWindow):
         self.ui.image_exif_label.setText("")
         self.ui.status_bar.clearMessage()
 
-        # Disable actions that depend on images being loaded
-        # (Selection-dependent actions are handled via the modelReset signal)
-        self.ui.export_action.setEnabled(False)
-
     def on_image_selected(self, index: QModelIndex):
         if not index.isValid():
             return
@@ -819,6 +811,7 @@ class DetectoristApp(QMainWindow):
         image_shown, self._detected = self._detected, False
         self._detector_class_names = class_names
         self._refresh_classifier_list()
+        self._update_export_action_state()
         if success:
             logger.info(message)
             # If an image is currently displayed, trigger a new detection with the new model.
@@ -970,6 +963,7 @@ class DetectoristApp(QMainWindow):
             return
         filename = self.ui.model_select_combo_box.itemData(index)
         self.pipeline.load_detector(os.path.join(self.models_dir, filename))
+        self._update_export_action_state()
 
     def on_exposure_compensation_toggled(self, checked: bool):
         """Has the Pipeline rebuild the display array. The models always get the corrected image."""
@@ -1019,7 +1013,12 @@ class DetectoristApp(QMainWindow):
         Re-scan the models directory and update the model and classifier
         combo boxes. Detection models live in the top-level dir (for historical
         reasons). Classification models live in the "classifiers" subfolder.
+        While an export is active, the update waits for its end, as a
+        background download could change the models it uses.
         """
+        self._model_refresh_held = self._export_controller.active
+        if self._model_refresh_held:
+            return
         previous_filename = self.ui.model_select_combo_box.currentData()
         self.ui.model_select_combo_box.clear()
 
@@ -1102,6 +1101,7 @@ class DetectoristApp(QMainWindow):
         else:
             self.pipeline.unload_classifier()
         self._species_list_controls.classifier_chosen(filename)
+        self._update_export_action_state()
 
     def _on_names_dropped(self):
         """Forgets the shown names, as the Pipeline names the image again for another classifier or species list."""
@@ -1130,18 +1130,12 @@ class DetectoristApp(QMainWindow):
     def _on_model_availability_changed(self):
         """React to the model combo box becoming empty or populated."""
         has_models = self.ui.model_select_combo_box.count() > 0
-        has_images = self.model.rowCount() > 0
-        # A background download can finish during an export
-        can_run = has_models and not self._exporting
-
-        # Enable/disable actions that require a model
-        self.ui.export_action.setEnabled(can_run and has_images)
-
         if not has_models:
             self._show_message(NO_MODELS_MESSAGE)
             self.pipeline.unload_detector()
-        elif not has_images:
+        elif self.model.rowCount() == 0:
             self._show_welcome_state()
+        self._update_export_action_state()
 
     @staticmethod
     def _dropped_paths(event: QDropEvent) -> list[str]:
@@ -1231,151 +1225,27 @@ class DetectoristApp(QMainWindow):
         if self._last_output_dir:
             reveal_in_file_manager(self._last_output_dir)
 
-    def _start_export(self, options: ExportOptions, output_dir: str, image_paths: list[str]) -> None:
+    def _update_export_action_state(self):
         """
-        Starts exporting the given images through the Pipeline,
-        writing into output_dir, with a window modal progress dialog. When the
-        run ends, _on_export_finished exports the settings alongside the CSV and
-        reports the outcome.
+        Enables Export once the models to export with have loaded, as the Show
+        filter and the classifier are chosen only then.
         """
-        classifier_filename = self.ui.classifier_combo_box.currentData()
-        writer = ExportWriter(output_dir, options, exposure_correction=self.ui.cb_comp_cam_exposure.isChecked(),
-                              with_classification=bool(classifier_filename),
-                              patterns=self._model_downloader.classifies(classifier_filename)
-                              if classifier_filename else [],
-                              taxon_confidence=self.ui.taxon_confidence_slider.value() / 100.0)
-        try:
-            # Opened before the run, so a locked CSV file fails it before any image is processed
-            writer.open()
-        except Exception as e:
-            logger.exception("Export failed")
-            self._report_export_failure(str(e))
-            return
+        self.ui.export_action.setEnabled(self.model.rowCount() > 0 and self.pipeline.models_ready)
 
-        progress_dialog = QProgressDialog("Loading models...", "Cancel", 0, len(image_paths), self)
-        progress_dialog.setWindowModality(Qt.WindowModality.WindowModal)
-        progress_dialog.setAutoClose(True)
-        # Default minimumDuration is 4s, during which the dialog is invisible
-        # but the window underneath stays fully clickable. Show it immediately
-        # so the action lock below has a visible reason to exist.
-        progress_dialog.setMinimumDuration(0)
-        progress_dialog.canceled.connect(self.pipeline.cancel_export)
-        # Shown before a model still loading is ready, which takes seconds for a classifier
-        progress_dialog.show()
-
-        self._running_export = _RunningExport(progress_dialog, output_dir, classifier_filename)
-        self._lock_actions_during_export(True)
-        detection_filter = DetectionFilter(self.ui.detection_confidence_slider.value() / 100.0,
-                                           self._selected_class_filter())
-        self.pipeline.start_export(image_paths, detection_filter, writer)
-
-    def _on_export_progress(self, index: int, total: int, file_name: str):
-        if self._running_export is not None:
-            dialog = self._running_export.progress_dialog
-            dialog.setLabelText(f"Processing {index+1}/{total}: {file_name}")
-            # Last, as it processes events, during which the export may end
-            dialog.setValue(index)
-
-    def _on_export_finished(self, result: ExportResult):
-        """Exports the settings alongside the CSV and reports how the export went."""
-        export = self._end_export()
-        if export is None:
-            return
-        try:
-            # A classifier or class set aside for the loaded model is still the choice, but this run went without it
-            self._save_settings()
-            self.settings.export_to_file(Path(export.output_dir) / SETTINGS_JSON_NAME, {
-                Settings.classification_model: export.classifier_filename,
-                Settings.export_detection_class: self._selected_class_filter(),
-            })
-        except Exception as e:
-            logger.exception("Export failed")
-            self._report_export_failure(str(e))
-            return
-
-        if result.cancelled:
-            self.ui.status_bar.showMessage("Exporting images cancelled.", 5000)
-            return
-        self.ui.status_bar.showMessage("Finished exporting images.", 5000)
-        self._set_last_output_dir(export.output_dir)
-        finished = "Finished exporting images"
-        if result.skipped:
-            finished += f", {count_noun(len(result.skipped), 'image')} skipped"
-        if result.failed:
-            show_warning_toast(
-                self,
-                "Detectorist",
-                f"{finished}, but {count_noun(len(result.failed), 'image')} failed. "
-                f"See {DETECTIONS_CSV_NAME} for details.",
-                link_text=f"Reveal in {file_manager_name()}",
-                on_link=lambda: reveal_in_file_manager(export.output_dir),
-                duration=0,  # keep the toast up, as the user may not be watching a long run
-            )
-        else:
-            show_success_toast(
-                self,
-                "Detectorist",
-                f"{finished}.",
-                link_text=f"Reveal in {file_manager_name()}",
-                on_link=lambda: reveal_in_file_manager(export.output_dir),
-            )
-
-    def _on_export_failed(self, message: str):
-        """Reports an export that could not go on, e.g. because the disk is full."""
-        if self._end_export() is not None:
-            self._report_export_failure(message)
-
-    def _end_export(self) -> _RunningExport | None:
-        """Closes the progress dialog and unlocks the actions. Returns the export, None if there was none."""
-        export, self._running_export = self._running_export, None
-        if export is not None:
-            export.progress_dialog.close()
-            export.progress_dialog.deleteLater()
-            self._lock_actions_during_export(False)
-        return export
-
-    def _report_export_failure(self, message: str):
-        self.ui.status_bar.showMessage(f"Export failed: {message}", 5000)
-        show_error_toast(self, "Export failed", message, duration=0)
-
-    @property
-    def _exporting(self) -> bool:
-        return self._running_export is not None
-
-    def _lock_actions_during_export(self, locked: bool) -> None:
+    def _on_export_active_changed(self, active: bool) -> None:
         """
-        Guards against starting a second export. The window stays
-        responsive while the Pipeline runs it, which leaves every action
-        reachable through the app menu bar (unlike toolbar widgets, it isn't
-        covered by the progress dialog's window modality) for the whole run.
-        Without this, clicking Export again mid-run starts a second
-        run writing to the same output directory.
+        Locks the actions of _export_locked_actions while an export is active,
+        so it keeps the models it started with and the window still shows its
+        images. The window stays responsive meanwhile, which leaves every
+        action reachable through the app menu bar, as unlike toolbar widgets,
+        it isn't covered by the progress dialog's window modality.
 
-        Locking forces every guarded action off. Unlocking recomputes each
-        action's real state instead of forcing it on, since model/selection
-        state may have changed while the export was running.
-
-        The actions that load other images or change the settings are disabled
-        too, so the settings JSON exported with the CSV matches what the run
-        used and the window still shows the run's images. As loading images
-        or a finished download recomputes the action states, those code paths
-        check _exporting, so they cannot enable a locked action mid-run.
+        The disabled group overrides setEnabled(True) on its actions, which
+        loading images or a model calls, until it is enabled again.
         """
-        for action in (self.ui.recent_folders_menu.menuAction(), self.ui.import_settings_action,
-                       self.ui.reset_settings_action, self.ui.manage_models_action):
-            action.setEnabled(not locked)
-        if not locked:
-            self._on_model_availability_changed()
-            self._update_selection_dependent_actions_state()
-            self._update_clear_image_list_action_state()
-            self.ui.open_images_action.setEnabled(True)
-            self.ui.open_folder_action.setEnabled(True)
-        else:
-            self.ui.export_action.setEnabled(False)
-            self.ui.clear_image_list_action.setEnabled(False)
-            self.ui.remove_selected_images_from_list_action.setEnabled(False)
-            self.ui.open_images_action.setEnabled(False)
-            self.ui.open_folder_action.setEnabled(False)
+        self._export_locked_actions.setEnabled(not active)
+        if not active and self._model_refresh_held:
+            self._refresh_model_list()
 
     def export_with_dialog(self) -> None:
         """
@@ -1383,33 +1253,42 @@ class DetectoristApp(QMainWindow):
         exporting them with the current crop settings.
         """
         all_images = self.model.imagePaths()
-        crop_settings = self._get_current_crop_settings()
-        if not all_images or crop_settings is None:
+        if not all_images:
             return
-        classifier_filename = self.ui.classifier_combo_box.currentData()
-        options = self.settings.export_options(crop_settings, has_classifier=bool(classifier_filename))
+        # The export reads them, and its settings file records them
+        self._save_settings()
+        # One that failed to load stays chosen, but names nothing
+        classifier = self.ui.classifier_combo_box.currentData() if self.pipeline.classifier is not None else None
 
-        # Only the shown image has its detections at hand
+        # Only the shown image has its detections at hand, and its files are known once all are named
         image = self.ui.image_view.image
         path = self.current_image_path
-        preview_image = (PreviewImage(path, self._filtered_results(), image.height, image.width,
-                                      self._taxonomy_by_box) if image is not None and path is not None else None)
-        run_files = [DETECTIONS_CSV_NAME, *([CLASSIFICATION_CSV_NAME] if classifier_filename else []), SETTINGS_JSON_NAME]
-        crop_summary = (f"{self._crop_modes.button(crop_settings.mode).text()}, "
-                        f"{self.ui.crop_ratio_combo_box.currentText()}, {self.ui.padding_slider.value()}% padding")
+        preview_image = None
+        if image is not None and path is not None and self._detected and not self._pending_boxes():
+            preview_image = PreviewImage(path, self._filtered_results(), image.height, image.width, self._taxonomy_by_box)
+        self._export_controller.export(ExportRequest(
+            all_images, self._selected_image_files(), preview_image,
+            class_filter=self._selected_class_filter(),
+            classifier=classifier,
+            patterns=self._model_downloader.classifies(classifier) if classifier else [],
+            crop_summary=self._crop_summary(self.settings.crop_mode),
+            detection_summary=self._detection_summary(classifier)))
 
-        dialog = ExportDialog(all_images, self._selected_image_files(), options=options, preview_image=preview_image,
-                              run_files=run_files, crop_summary=crop_summary,
-                              class_filter=self._selected_class_filter(), parent=self)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        options = dialog.options()
-        self.settings.export_crop_images = options.crop
-        self.settings.export_prefix_class = options.prefix_class
-        self.settings.export_prefix_taxa = options.prefix_taxa
-        self.settings.export_skip_no_detection = options.skip_no_detection
-        self.settings.export_skip_unidentified = options.skip_unidentified
-        self._start_export(options, dialog.output_dir(), dialog.images())
+    def _crop_summary(self, crop_mode: CropMode) -> str:
+        """The settings of the crop panel, for the Export dialog."""
+        return (f"{self._crop_modes.button(crop_mode).text()}, "
+                f"{self.ui.crop_ratio_combo_box.currentText()}, {self.ui.padding_slider.value()}% padding")
+
+    def _detection_summary(self, classifier_filename: str | None) -> str:
+        """The models and confidences an export detects and names with, one model per line, for the Export dialog."""
+        summary = (f"{self.ui.model_select_combo_box.currentText()}, "
+                   f"≥\N{NO-BREAK SPACE}{self.ui.detection_confidence_slider.value()}%")
+        if classifier_filename:
+            summary += (f"\n{self.ui.classifier_combo_box.currentText()}, "
+                        f"≥\N{NO-BREAK SPACE}{self.ui.taxon_confidence_slider.value()}%")
+            if species_list := self._species_list_controls.summary():
+                summary += f", {species_list}"
+        return summary
 
     def _selected_image_files(self) -> list[str]:
         """Full paths of the selected images, in list order."""
@@ -1421,11 +1300,11 @@ class DetectoristApp(QMainWindow):
         has_selection = len(self.ui.image_list_view.selectionModel().selectedIndexes()) > 0
         self.ui.reveal_image_action.setEnabled(has_selection)
         self.ui.copy_filenames_to_clipboard_action.setEnabled(has_selection)
-        self.ui.remove_selected_images_from_list_action.setEnabled(has_selection and not self._exporting)
+        self.ui.remove_selected_images_from_list_action.setEnabled(has_selection)
 
     def _update_clear_image_list_action_state(self):
         """Enables/disables clear_image_list_action based on whether the model has images."""
-        self.ui.clear_image_list_action.setEnabled(self.model.rowCount() > 0 and not self._exporting)
+        self.ui.clear_image_list_action.setEnabled(self.model.rowCount() > 0)
 
     def show_image_list_view_context_menu(self, position: QPoint):
         index = self.ui.image_list_view.indexAt(position)

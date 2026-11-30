@@ -118,6 +118,22 @@ def resolve_short_path(path: str) -> str:
     return os.path.realpath(path)
 
 
+def some_of(names: list[str], limit: int) -> str:
+    """The first names and how many more there are, like "a, b and 3 more"."""
+    more = len(names) - limit
+    return ", ".join(names[:limit]) + (f" and {more} more" if more > 0 else "")
+
+
+def same_folder(first: str, second: str) -> bool:
+    """Whether two paths lead to one folder, also through links or, where the file system ignores it, case."""
+    if os.path.normcase(os.path.realpath(first)) == os.path.normcase(os.path.realpath(second)):
+        return True
+    try:
+        return os.path.samefile(first, second)
+    except OSError:
+        return False
+
+
 def list_model_files(folder: str) -> list[str]:
     """Sorted names of the model files (.onnx, .onnx.gz) in the folder. Empty if it does not exist."""
     try:

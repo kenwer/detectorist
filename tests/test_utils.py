@@ -128,3 +128,8 @@ def test_file_stamps_of_two_files_differ_even_with_equal_content_and_mtime(tmp_p
     os.utime(b, ns=(a.stat().st_atime_ns, a.stat().st_mtime_ns))
 
     assert utils.FileStamp.from_path(str(a)) != utils.FileStamp.from_path(str(b))
+
+
+def test_some_of_names_the_first_and_counts_the_rest():
+    assert utils.some_of(["a", "b"], 2) == "a, b"
+    assert utils.some_of(["a", "b", "c"], 2) == "a, b and 1 more"

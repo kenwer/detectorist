@@ -24,9 +24,9 @@ def stored_keys(settings_file) -> set[str]:
 
 
 def test_unset_export_choices_read_as_the_export_options_defaults(settings):
-    assert settings.export_crop_images is True
-    assert settings.export_prefix_class is False
-    assert settings.export_prefix_taxa is True
+    assert settings.export_image_files == "crops"
+    assert settings.export_name_prefix == "taxa"
+    assert settings.export_require == "detection"
 
 
 def test_values_keep_their_type_across_a_reopen(settings, settings_file):
@@ -38,9 +38,9 @@ def test_values_keep_their_type_across_a_reopen(settings, settings_file):
     settings.crop_mode = "most-centered"
     settings.crop_aspect_ratio = "3:2"
     settings.crop_padding_percent = 20
-    settings.export_crop_images = False
-    settings.export_prefix_class = True
-    settings.export_prefix_taxa = False
+    settings.export_image_files = "whole"
+    settings.export_name_prefix = "class+taxa"
+    settings.export_require = "family"
     settings.export_detection_class = "Fish"
     settings.window_geometry = QByteArray(b"\x01\x02")
 
@@ -54,9 +54,9 @@ def test_values_keep_their_type_across_a_reopen(settings, settings_file):
     assert reopened.crop_mode == "most-centered"
     assert reopened.crop_aspect_ratio == "3:2"
     assert reopened.crop_padding_percent == 20
-    assert reopened.export_crop_images is False
-    assert reopened.export_prefix_class is True
-    assert reopened.export_prefix_taxa is False
+    assert reopened.export_image_files == "whole"
+    assert reopened.export_name_prefix == "class+taxa"
+    assert reopened.export_require == "family"
     assert reopened.export_detection_class == "Fish"
     assert reopened.window_geometry == QByteArray(b"\x01\x02")
 
@@ -66,14 +66,14 @@ def test_settings_are_stored_under_their_group_and_key(settings, settings_file):
     settings.classification_model = "fish-species.onnx.gz"
     settings.image_correct_exposure = True
     settings.crop_aspect_ratio = "1:1"
-    settings.export_crop_images = True
+    settings.export_image_files = "crops"
     settings.add_recent_folder("/photos/a")
     settings.main_splitter_state = QByteArray(b"\x01")
     settings.save_current_version()
 
     assert stored_keys(settings_file) == {
         "model/detection_min_confidence_percent", "model/classification_model", "image/correct_exposure", "crop/aspect_ratio",
-        "export/crop_images", "recent/directories", "ui/main_splitter_state", "app/newest_version"}
+        "export/image_files", "recent/directories", "ui/main_splitter_state", "app/newest_version"}
 
 
 @pytest.mark.parametrize(("name", "value"), [("classification_model", "something"),
@@ -203,9 +203,9 @@ def test_export_writes_every_portable_setting_with_its_json_type(settings, tmp_p
     settings.crop_mode = "best-classification"
     settings.crop_aspect_ratio = "detection-frame"
     settings.crop_padding_percent = 15
-    settings.export_crop_images = True
-    settings.export_prefix_class = False
-    settings.export_prefix_taxa = True
+    settings.export_image_files = "crops"
+    settings.export_name_prefix = "class"
+    settings.export_require = "none"
     settings.export_detection_class = "Fish"
     settings.add_recent_folder("/photos/a")
     export_path = tmp_path / "exported.json"
@@ -220,8 +220,8 @@ def test_export_writes_every_portable_setting_with_its_json_type(settings, tmp_p
                       "classification_species_lists": None},
             "image": {"correct_exposure": True},
             "crop": {"mode": "best-classification", "aspect_ratio": "detection-frame", "padding_percent": 15},
-            "export": {"crop_images": True, "prefix_class": False, "prefix_taxa": True,
-                       "skip_no_detection": False, "skip_unidentified": False, "detection_class": "Fish"},
+            "export": {"image_files": "crops", "name_prefix": "class", "require": "none", "write_csv": True,
+                       "detection_class": "Fish"},
         },
     }
 
@@ -280,17 +280,18 @@ def test_import_ignores_other_groups(settings, settings_file, tmp_path):
 
 
 @pytest.mark.parametrize(("export", "problem"), [
-    ({"colour": "red"}, "has no setting export.colour"),
+    ({"skip_no_detection": True}, "has no setting export.skip_no_detection"),
+    ({"image_files": "whole_images"}, "does not accept the value of export.image_files"),
 ])
 def test_import_names_what_this_version_does_not_know(settings, tmp_path, export, problem):
-    settings.export_crop_images = False
+    settings.export_write_csv = False
     import_path = tmp_path / "import.json"
-    import_path.write_text(json.dumps({"settings": {"export": {"crop_images": True, **export}}}))
+    import_path.write_text(json.dumps({"settings": {"export": {"write_csv": True, **export}}}))
 
     with pytest.raises(ValueError, match=problem):
         settings.import_from_file(import_path)
 
-    assert settings.export_crop_images is False
+    assert settings.export_write_csv is False
 
 
 def test_import_of_a_file_without_settings_changes_nothing(settings, tmp_path):

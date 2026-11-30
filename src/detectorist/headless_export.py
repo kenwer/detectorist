@@ -23,7 +23,8 @@ from . import species_list_file
 from .classifier import Classifier, class_matches
 from .cli import NO_CLASSIFIER, PROG, ExitStatus, ExportArgs
 from .detector import Detector
-from .export_files import DETECTIONS_CSV_NAME, SETTINGS_JSON_NAME
+from .export_files import export_problem, export_warning
+from .export_planner import ExportOptions
 from .export_run import ExportResult, ExportWriter
 from .image_object import OpenedPaths, list_supported_images
 from .model_downloader import ModelDownloader
@@ -145,9 +146,16 @@ class _HeadlessExport:
             self._console.warning(f"Skipped {count_noun(unsupported, 'unsupported file')}.")
         if not images:
             raise ExportError("No supported images found.")
+        image_folder = os.path.dirname(images[0])
+        output_dir = os.path.abspath(self._args.output)
 
         detector_file = self._choose_detector(settings)
         classifier_file = self._choose_classifier(settings)
+        options = settings.export_options(has_classifier=classifier_file is not None)
+        if problem := export_problem(options, output_dir, image_folder):
+            raise ExportError(problem)
+        if warning := export_warning(options, output_dir):
+            self._console.warning(warning)
         class_names = self._load_detector(detector_file)
         if (class_filter := settings.export_detection_class) is not None and class_filter not in class_names:
             raise ExportError(f"The detection model has no class {class_filter!r}. "
@@ -161,7 +169,7 @@ class _HeadlessExport:
 
         settings.detection_model = detector_file
         settings.classification_model = classifier_file
-        result = self._export(settings, images, patterns if classifier_file is not None else None)
+        result = self._export(settings, images, output_dir, options, patterns)
         return self._finish(result)
 
     def _resolve(self, name: str, installed: list[str], kind: str) -> str:
@@ -267,20 +275,15 @@ class _HeadlessExport:
             self._console.info(f"Naming only the {len(species)} species of the species list.")
         return species
 
-    def _export(self, settings: Settings, images: list[str], patterns: list[str] | None) -> ExportResult | str:
+    def _export(self, settings: Settings, images: list[str], output_dir: str, options: ExportOptions,
+                patterns: list[str]) -> ExportResult | str:
         """
         Runs the export and returns its result, or why it failed. patterns
-        are those of the classifier (see class_matches), None without one.
+        are those of the classifier (see class_matches), empty without one.
         """
-        crop_settings = settings.crop_settings()
-        with_classifier = patterns is not None
-        options = settings.export_options(crop_settings, has_classifier=with_classifier)
-        output_dir = os.path.abspath(self._args.output)
-        writer = ExportWriter(output_dir, options, exposure_correction=settings.image_correct_exposure,
-                              with_classification=with_classifier, patterns=patterns or [],
-                              taxon_confidence=crop_settings.taxon_confidence)
         try:
-            writer.open()
+            writer = ExportWriter(output_dir, options, exposure_correction=settings.image_correct_exposure,
+                                  patterns=patterns, settings_json=settings.to_json())
         except OSError as e:
             raise ExportError(f"Cannot write to {output_dir}: {e.strerror or e}") from e
 
@@ -291,28 +294,19 @@ class _HeadlessExport:
         self._pipeline.start_export(images, settings.detection_filter(settings.export_detection_class), writer)
         # Ctrl+C cancels the export, which reports what it wrote as a cancelled result
         (outcome,) = self._wait(self._pipeline.export_finished, self._pipeline.export_failed)
-        if isinstance(outcome, ExportResult):
-            # Also after a cancelled run, as the window does, so the files written can be traced back
-            try:
-                settings.export_to_file(Path(output_dir) / SETTINGS_JSON_NAME)
-            except OSError as e:
-                raise ExportError(f"Cannot write {SETTINGS_JSON_NAME}: {e.strerror or e}") from e
         return outcome
 
     def _finish(self, result: ExportResult | str) -> ExitStatus:
         if isinstance(result, str):
             raise ExportError(f"Export failed: {result}")
+        if result.failed:
+            # Also when quiet or interrupted
+            self._console.error(f"Could not export {', '.join(result.failed)}.")
         if result.cancelled:
             self._console.error(f"Interrupted after {count_noun(len(result.detections_rows), 'image')}, "
                                 f"written to {result.output_dir}.")
             return ExitStatus.INTERRUPTED
-        summary = f"Exported {count_noun(len(result.detections_rows), 'image')} to {result.output_dir}"
-        notes: list[str] = []
-        if result.skipped:
-            notes.append(f"{len(result.skipped)} skipped")
-        if result.failed:
-            notes.append(f"{len(result.failed)} failed, see {DETECTIONS_CSV_NAME}")
-        self._console.info(f"{summary} ({', '.join(notes)})." if notes else f"{summary}.")
+        self._console.info(f"{result.summary()}. Output folder: {result.output_dir}")
         return ExitStatus.IMAGES_FAILED if result.failed else ExitStatus.OK
 
 

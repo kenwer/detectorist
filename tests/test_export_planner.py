@@ -8,6 +8,9 @@ from detectorist.export_planner import (
     CropMode,
     CropSettings,
     ExportOptions,
+    ImageFiles,
+    NamePrefix,
+    Require,
     plan_crops,
     safe_name,
     taxon_prefix,
@@ -136,7 +139,7 @@ CENTER = Detection((45, 45, 10, 10), 0.6, "Fish")
 
 
 def whole_image_name(detections, mode):
-    options = ExportOptions(CropSettings(mode, 0.0, "detection-frame"), crop=False)
+    options = ExportOptions(CropSettings(mode, 0.0, "detection-frame"), image_files=ImageFiles.WHOLE)
     (planned,) = options.plan("IMG.jpg", detections, 100, 100, {})
     return planned.name
 
@@ -200,9 +203,10 @@ TAXONOMY = {FISH.box: Taxonomy(FULL[0], FULL[1], FULL[2]),
             OTHER.box: Taxonomy(FULL[0], FULL[1], RankedName("Amphiprion_ocellaris", 0.3))}
 
 
-def names(detections, crop=True, prefix_class=False, prefix_taxa=True, has_classifier=True, settings=SETTINGS):
-    options = ExportOptions(settings, crop=crop, prefix_class=prefix_class, prefix_taxa=prefix_taxa,
-                            has_classifier=has_classifier)
+def names(detections, image_files=ImageFiles.CROPS, name_prefix=NamePrefix.TAXA, has_classifier=True,
+          settings=SETTINGS):
+    options = ExportOptions(settings, image_files=image_files, name_prefix=name_prefix,
+                            has_classifier=has_classifier, require=Require.NONE)
     return [file.name for file in options.plan("IMG.jpg", detections, 48, 64, TAXONOMY)]
 
 
@@ -212,21 +216,27 @@ def test_plan_names_each_crop_by_its_taxa():
 
 
 def test_plan_by_class_ignores_the_taxa():
-    assert names([FISH], prefix_class=True, prefix_taxa=False) == ["Fish_IMG_crop_1.jpg"]
+    assert names([FISH], name_prefix=NamePrefix.CLASS) == ["Fish_IMG_crop_1.jpg"]
 
 
 def test_plan_by_class_and_taxa_names_the_class_first():
-    assert names([FISH], prefix_class=True) == ["Fish_Pomacentridae_Amphiprion_ocellaris_IMG_crop_1.jpg"]
+    assert names([FISH], name_prefix=NamePrefix.CLASS_AND_TAXA) == ["Fish_Pomacentridae_Amphiprion_ocellaris_IMG_crop_1.jpg"]
 
 
 def test_plan_without_a_prefix_keeps_the_file_name():
-    assert names([FISH], prefix_taxa=False) == ["IMG_crop_1.jpg"]
-    assert names([FISH], crop=False, prefix_taxa=False) == ["IMG.jpg"]
-    assert names([], prefix_taxa=False) == ["IMG.jpg"]
+    assert names([FISH], name_prefix=NamePrefix.NONE) == ["IMG_crop_1.jpg"]
+    assert names([FISH], image_files=ImageFiles.WHOLE, name_prefix=NamePrefix.NONE) == ["IMG.jpg"]
+    assert names([], name_prefix=NamePrefix.NONE) == ["IMG.jpg"]
+
+
+def test_plan_without_image_files_plans_nothing():
+    options = ExportOptions(SETTINGS, image_files=ImageFiles.NONE, has_classifier=True, require=Require.NONE)
+    assert options.plan("IMG.jpg", [FISH], 48, 64, TAXONOMY) == []
+    assert options.plan("IMG.jpg", [], 48, 64, {}) == []
 
 
 def test_plan_without_crop_copies_the_whole_image_once():
-    options = ExportOptions(SETTINGS, crop=False, prefix_class=False, prefix_taxa=True, has_classifier=True)
+    options = ExportOptions(SETTINGS, image_files=ImageFiles.WHOLE, has_classifier=True)
     (planned,) = options.plan("IMG.jpg", [FISH, OTHER], 48, 64, TAXONOMY)
     assert planned == (None, "Pomacentridae_Amphiprion_ocellaris_IMG.jpg")
 
@@ -244,66 +254,74 @@ UNKNOWN = Detection((30, 30, 10, 10), 0.95, "Fish")
 WITH_UNKNOWN = {**TAXONOMY, UNKNOWN.box: Taxonomy(RankedName("Pomacentridae", 0.2), FULL[1], FULL[2])}
 
 
-def skipping_names(detections, skip_no_detection=True, skip_unidentified=True, has_classifier=True,
-                   mode=CropMode.EACH_OBJECT, crop=True):
-    options = ExportOptions(replace(SETTINGS, mode=mode), crop=crop, has_classifier=has_classifier,
-                            skip_no_detection=skip_no_detection, skip_unidentified=skip_unidentified)
+def required_names(detections, require=Require.FAMILY, has_classifier=True,
+                   mode=CropMode.EACH_OBJECT, image_files=ImageFiles.CROPS):
+    options = ExportOptions(replace(SETTINGS, mode=mode), image_files=image_files, has_classifier=has_classifier,
+                            require=require)
     return [file.name for file in options.plan("IMG.jpg", detections, 48, 64, WITH_UNKNOWN)]
 
 
-def test_plan_skips_an_image_without_detections_if_asked():
-    assert skipping_names([], skip_unidentified=False) == []
-    assert skipping_names([], skip_unidentified=False, has_classifier=False) == []
+def test_plan_requiring_a_detection_skips_an_image_without_one():
+    assert required_names([], require=Require.DETECTION) == []
+    assert required_names([], require=Require.DETECTION, has_classifier=False) == []
 
 
-def test_plan_skipping_unidentified_leaves_out_their_crops():
-    assert skipping_names([FISH, UNKNOWN]) == ["Pomacentridae_Amphiprion_ocellaris_IMG_crop_1.jpg"]
+def test_plan_requiring_the_family_leaves_out_their_crops():
+    assert required_names([FISH, UNKNOWN]) == ["Pomacentridae_Amphiprion_ocellaris_IMG_crop_1.jpg"]
 
 
-def test_plan_skipping_unidentified_lets_the_crop_mode_pick_among_the_identified():
-    assert skipping_names([FISH, UNKNOWN], mode=CropMode.MOST_CONFIDENT_DETECTION) == [
+def test_plan_requiring_the_family_lets_the_crop_mode_pick_among_the_identified():
+    assert required_names([FISH, UNKNOWN], mode=CropMode.MOST_CONFIDENT_DETECTION) == [
         "Pomacentridae_Amphiprion_ocellaris_IMG_crop_1.jpg"]
-    assert skipping_names([FISH, UNKNOWN], crop=False) == ["Pomacentridae_Amphiprion_ocellaris_IMG.jpg"]
+    assert required_names([FISH, UNKNOWN], image_files=ImageFiles.WHOLE) == ["Pomacentridae_Amphiprion_ocellaris_IMG.jpg"]
 
 
-def test_plan_skipping_unidentified_skips_an_image_without_an_identified_detection():
-    assert skipping_names([UNKNOWN]) == []
+def test_plan_requiring_the_family_skips_an_image_without_an_identified_detection():
+    assert required_names([UNKNOWN]) == []
 
 
 def test_plan_counts_a_detection_the_classifier_failed_on_as_unidentified():
-    assert skipping_names([Detection((1, 1, 5, 5), 0.9, "Fish")]) == []
+    assert required_names([Detection((1, 1, 5, 5), 0.9, "Fish")]) == []
 
 
-@pytest.mark.parametrize(("skip_no_detection", "has_classifier"), [
-    # Skipping unidentified detections takes skipping images without detections
-    (False, True),
-    # Without a classifier nothing is identified, so the choice is set aside
-    (True, False),
+@pytest.mark.parametrize(("require", "has_classifier"), [
+    (Require.NONE, True),
+    (Require.DETECTION, True),
+    # Without a classifier nothing is identified, so a detection is required instead
+    (Require.FAMILY, False),
 ])
-def test_plan_keeps_unidentified_detections_unless_both_apply(skip_no_detection, has_classifier):
-    planned = skipping_names([FISH, UNKNOWN], skip_no_detection=skip_no_detection, has_classifier=has_classifier)
-    assert len(planned) == 2
+def test_plan_keeps_unidentified_detections_unless_the_family_is_required(require, has_classifier):
+    assert len(required_names([FISH, UNKNOWN], require=require, has_classifier=has_classifier)) == 2
 
 
-@pytest.mark.parametrize(("crop", "prefix_class", "prefix_taxa", "has_classifier", "scheme"), [
-    (True, False, True, True, "<Family>_<Genus>_<Species>_<Filename>_crop_<n>.HIF"),
-    (True, True, True, True, "<Class>_<Family>_<Genus>_<Species>_<Filename>_crop_<n>.HIF"),
-    (True, True, False, True, "<Class>_<Filename>_crop_<n>.HIF"),
-    (True, False, True, False, "<Class>_<Filename>_crop_<n>.HIF"),
-    (False, False, False, True, "<Filename>.HIF"),
+def test_plan_requiring_the_family_without_a_classifier_requires_a_detection():
+    assert required_names([], has_classifier=False) == []
+
+
+@pytest.mark.parametrize("prefix", list(NamePrefix))
+def test_name_prefix_is_made_of_its_flags(prefix):
+    assert NamePrefix.from_flags(prefix.has_class, prefix.has_taxa) is prefix
+
+
+@pytest.mark.parametrize(("image_files", "name_prefix", "has_classifier", "scheme"), [
+    (ImageFiles.CROPS, NamePrefix.TAXA, True, "<Family>_<Genus>_<Species>_<Filename>_crop_<n>.HIF"),
+    (ImageFiles.CROPS, NamePrefix.CLASS_AND_TAXA, True, "<Class>_<Family>_<Genus>_<Species>_<Filename>_crop_<n>.HIF"),
+    (ImageFiles.CROPS, NamePrefix.CLASS, True, "<Class>_<Filename>_crop_<n>.HIF"),
+    (ImageFiles.CROPS, NamePrefix.TAXA, False, "<Class>_<Filename>_crop_<n>.HIF"),
+    (ImageFiles.WHOLE, NamePrefix.NONE, True, "<Filename>.HIF"),
 ])
-def test_name_scheme_spells_out_what_plan_names(crop, prefix_class, prefix_taxa, has_classifier, scheme):
-    options = ExportOptions(SETTINGS, crop=crop, prefix_class=prefix_class, prefix_taxa=prefix_taxa,
+def test_name_scheme_spells_out_what_plan_names(image_files, name_prefix, has_classifier, scheme):
+    options = ExportOptions(SETTINGS, image_files=image_files, name_prefix=name_prefix,
                             has_classifier=has_classifier)
     assert options.name_scheme(".HIF") == scheme
 
 
-@pytest.mark.parametrize(("crop", "name", "scheme"), [
-    (True, "Fish_IMG_ARW_crop_1.png", "<Class>_<Filename>_ARW_crop_<n>.png"),
-    (False, "Fish_IMG.ARW", "<Class>_<Filename>.ARW"),
+@pytest.mark.parametrize(("image_files", "name", "scheme"), [
+    (ImageFiles.CROPS, "Fish_IMG_ARW_crop_1.png", "<Class>_<Filename>_ARW_crop_<n>.png"),
+    (ImageFiles.WHOLE, "Fish_IMG.ARW", "<Class>_<Filename>.ARW"),
 ])
-def test_crops_of_a_raw_image_are_named_as_the_png_files_they_are(crop, name, scheme):
-    options = ExportOptions(SETTINGS, crop=crop)
+def test_crops_of_a_raw_image_are_named_as_the_png_files_they_are(image_files, name, scheme):
+    options = ExportOptions(SETTINGS, image_files=image_files)
     assert [file.name for file in options.plan("IMG.ARW", [FISH], 48, 64, {})] == [name]
     assert options.name_scheme(".ARW") == scheme
 

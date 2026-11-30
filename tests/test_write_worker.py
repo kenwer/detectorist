@@ -37,9 +37,8 @@ def worker(qtbot):
 
 def write_job(tmp_path, token=None):
     (path,) = make_images(tmp_path, ["a.png"], (32, 24))
-    writer = ExportWriter(str(tmp_path / "out"), ExportOptions(EACH_OBJECT), exposure_correction=False,
-                          with_classification=False, patterns=[], taxon_confidence=0.0)
-    writer.open()
+    writer = ExportWriter(str(tmp_path / "out"), ExportOptions(EACH_OBJECT), exposure_correction=False, patterns=[],
+                          settings_json="{}")
     planned = writer.plan(path, ImageObject.create(path), FISHES, {})
     assert planned is not None
     return writer.write_job(planned, token or CancelToken())
@@ -53,7 +52,7 @@ def test_worker_writes_the_planned_files(qtbot, worker, tmp_path):
         submit(job)
 
     assert blocker.args[0] is job
-    assert len(os.listdir(tmp_path / "out")) == 1 + len(FISHES)  # the crops and the detections CSV
+    assert len(os.listdir(tmp_path / "out")) == 2 + len(FISHES)  # the crops, the detections CSV and the settings file
 
 
 def test_worker_reports_a_failed_write(qtbot, worker, tmp_path, monkeypatch):
@@ -81,4 +80,4 @@ def test_worker_stops_a_cancelled_job_between_files(qtbot, worker, tmp_path, mon
         submit(job)
 
     assert blocker.args[0] is job
-    assert len(os.listdir(tmp_path / "out")) == 2  # one crop and the detections CSV
+    assert len(os.listdir(tmp_path / "out")) == 3  # one crop, the detections CSV and the settings file

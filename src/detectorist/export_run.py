@@ -11,27 +11,18 @@ import logging
 import os
 from collections import deque
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import ExitStack, suppress
 from dataclasses import dataclass, field
 from typing import Literal
 
 from .cache import ImageStore
 from .classifier import class_matches
-from .export_files import (
-    CLASSIFICATION_CSV_HEADER,
-    CLASSIFICATION_CSV_NAME,
-    DETECTIONS_CSV_HEADER,
-    DETECTIONS_CSV_NAME,
-    ClassificationRow,
-    DetectionsRow,
-    csv_writer,
-)
-from .export_planner import DetectionFilter, ExportOptions
+from .export_files import ClassificationRow, Cropped, DataFiles, DetectionsRow, Failure
+from .export_planner import DetectionFilter, ExportOptions, ImageFiles
 from .image_object import ImageObject
 from .jobs import CancelToken, ClassifyJob, DecodeJob, DetectJob, Job, WriteJob
 from .model_loader import Models
 from .structures import Box, Detection, PlannedFile, Taxonomy, clamp_box
-from .utils import long_path
+from .utils import count_noun, long_path
 
 logger = logging.getLogger(__name__)
 
@@ -65,49 +56,65 @@ def classification_rows(image: ImageObject, detections: list[Detection], pattern
 class ExportResult:
     """
     The outcome an Export reports back, so callers can react without
-    re-reading the output directory. DetectoristApp uses it to export the
-    settings alongside the CSV, reveal output_dir, and show finished vs.
-    cancelled (a cancelled export also keeps the images in the image
-    list). Tests assert on the rows instead of parsing the CSV files.
+    re-reading the output directory. The detections rows are collected even
+    if no CSV file was written.
     """
 
     output_dir: str
     cancelled: bool
     detections_rows: list[DetectionsRow]
-    failed: list[str] = field(default_factory=list[str])  # Filenames of the images that could not be loaded or processed
-    skipped: list[str] = field(default_factory=list[str])  # Filenames of the images the options wrote no file for
-    classification_rows: list[ClassificationRow] = field(default_factory=list[ClassificationRow])
+    wrote_csv: bool
+
+    @property
+    def exported(self) -> list[str]:
+        """The names of the images neither failed nor skipped."""
+        return self._names(Cropped.YES, Cropped.NO, Cropped.CSV_ONLY)
+
+    @property
+    def failed(self) -> list[str]:
+        """The names of the images that could not be loaded or processed."""
+        return self._names(Cropped.FAILED)
+
+    @property
+    def skipped(self) -> list[str]:
+        """The names of the images the options leave out."""
+        return self._names(Cropped.SKIPPED)
+
+    def summary(self) -> str:
+        """How many images went which way, like "Exported 7 images, 2 skipped, 1 failed"."""
+        text = f"Exported {count_noun(len(self.exported), 'image')}"
+        if self.skipped:
+            text += f", {len(self.skipped)} skipped"
+        if self.failed:
+            text += f", {len(self.failed)} failed"
+        return text
+
+    def _names(self, *cropped: Cropped) -> list[str]:
+        return [row.filename for row in self.detections_rows if row.cropped in cropped]
 
 
 @dataclass(frozen=True, eq=False)
 class PlannedImage:
     """The files planned for one image and the rows it gets once they are written (see ExportWriter.plan)."""
     image: ImageObject
-    files: list[PlannedFile]  # empty if the options skip the image
+    files: list[PlannedFile]  # empty if the export writes no image file for it
     detections_row: DetectionsRow
     rows: list[ClassificationRow]
 
 
 class ExportWriter:
     """
-    Plans what an Export writes for each image, its crops or a copy of the
-    whole image as the options say, and writes the rows of both CSV files.
-    Images are written in the order given. Images without detections are
-    copied too, unless the options skip them, and every input image gets
-    its detections row, "skipped" in its cropped column if no file was written.
+    Plans what an Export writes for each image, as its ExportOptions say, and
+    writes the rows and the settings file (see DataFiles). Images are written
+    in the order given, and every one gets its detections row, its cropped
+    column saying why if no file was written (see Cropped). Image files of
+    the same name are replaced, other files are left alone. Rows are written
+    as each image is, so a cancelled or failed run keeps the rows of the
+    images it got through.
 
-    The CSV files only ever hold this run's rows. CSV files from an earlier
-    run are replaced, as are image files of the same name. Files an earlier
-    export named otherwise are left in place. Without classification, an earlier run's classification
-    CSV is removed, as it would not belong to this run. Other files in the
-    output directory are left alone. Rows are written as each image is, so
-    a cancelled or failed run keeps the rows of the images it got through.
-
-    An image that failed to load gets a "load-error" row, one that could not
-    be exported a "process-error" row, and both are listed in the result's
-    failed, so one corrupt file cannot end an export of thousands. A box
-    missing from the names marks its classification row with
-    "classify-error" (see classification_rows).
+    An image that fails gets a row saying how (see Failure) and is listed in
+    the result's failed, so one corrupt file cannot end an export of
+    thousands.
 
     An image is written in three steps, so its files are written on the
     write lane: plan, then the WriteJob of write_job, then finish, which
@@ -115,47 +122,31 @@ class ExportWriter:
     stays on the GUI thread.
     """
 
-    def __init__(self, output_dir: str, options: ExportOptions, exposure_correction: bool, with_classification: bool,
-                 patterns: Sequence[str], taxon_confidence: float):
+    def __init__(self, output_dir: str, options: ExportOptions, exposure_correction: bool,
+                 patterns: Sequence[str], settings_json: str):
         """
+        Creates the output directory and the data files, so a locked one fails
+        the run before any image is processed.
+
         Args:
             output_dir: Created if missing. Receives the exported images
                 alongside the CSV files.
-            options: How the images are cropped and named.
+            options: What is written and how it is named. With a classifier, the
+                classification CSV lists what it names at the taxon confidence.
             exposure_correction: Whether the exported images are exposure corrected.
-            with_classification: Whether a classifier names the detections,
-                which writes the classification CSV.
             patterns: The detection classes the classifier names (see class_matches).
-            taxon_confidence: Minimum score of a rank for its name to be written.
+            settings_json: The contents of the settings file (see Settings.to_json).
+
+        Raises:
+            OSError: If the output directory cannot be created or a file not written.
         """
         self._output_dir = output_dir
         self._options = options
         self._exposure_correction = exposure_correction
-        self._with_classification = with_classification
         self._patterns = tuple(patterns)
-        self._taxon_confidence = taxon_confidence
-        self._csv_files = ExitStack()
-        self._detections_csv = None
-        self._classification_csv = None
         self._detections_rows: list[DetectionsRow] = []
-        self._classification_rows: list[ClassificationRow] = []
-        self._failed: list[str] = []  # names of the images that could not be loaded or processed
-        self._skipped: list[str] = []  # names of the images the options wrote no file for
-
-    def open(self) -> None:
-        """
-        Creates the output directory and opens both CSV files before the
-        first image, so a locked one fails the run before anything is written.
-        """
-        os.makedirs(long_path(self._output_dir), exist_ok=True)
-        self._detections_csv = self._csv_files.enter_context(
-            csv_writer(os.path.join(self._output_dir, DETECTIONS_CSV_NAME), DETECTIONS_CSV_HEADER))
-        if self._with_classification:
-            self._classification_csv = self._csv_files.enter_context(
-                csv_writer(os.path.join(self._output_dir, CLASSIFICATION_CSV_NAME), CLASSIFICATION_CSV_HEADER))
-        else:
-            with suppress(FileNotFoundError):
-                os.remove(long_path(os.path.join(self._output_dir, CLASSIFICATION_CSV_NAME)))
+        os.makedirs(long_path(output_dir), exist_ok=True)
+        self._data_files = DataFiles(output_dir, options, settings_json)
 
     def plan(self, image_path: str, image: ImageObject, detections: list[Detection],
              names: Mapping[Box, Taxonomy]) -> PlannedImage | None:
@@ -163,23 +154,26 @@ class ExportWriter:
         Plans the files of one image and its rows. detections are those the
         run keeps (see DetectionFilter), names what the classifier said about
         them, empty without one. Returns None if that failed, which takes a
-        "process-error" row (see write_failure).
+        Failure.PROCESS row (see write_failure).
         """
         file_name = os.path.basename(image_path)
         try:
             rows: list[ClassificationRow] = []
-            if self._with_classification:
-                rows = classification_rows(image, detections, self._patterns, names, self._taxon_confidence)
+            if self._options.has_classifier:
+                rows = classification_rows(image, detections, self._patterns, names,
+                                           self._options.crop_settings.taxon_confidence)
             files = self._options.plan(file_name, detections, image.height, image.width, names)
-            if not files:
-                cropped = "skipped"
+            if self._options.image_files is ImageFiles.NONE:
+                cropped = Cropped.CSV_ONLY
+            elif not files:
+                cropped = Cropped.SKIPPED
             else:
-                cropped = "no" if files[0].rect is None else "yes"
+                cropped = Cropped.NO if files[0].rect is None else Cropped.YES
             detections_row = DetectionsRow.from_detections(file_name, detections, cropped)
         except Exception:
             logger.exception("%s: could not process image", file_name)
             return None
-        if cropped == "no" and self._options.crop and detections:
+        if cropped is Cropped.NO and self._options.image_files is ImageFiles.CROPS and detections:
             logger.warning("%s: no usable crop rectangle, copying the image", file_name)
         return PlannedImage(image, files, detections_row, rows)
 
@@ -189,33 +183,25 @@ class ExportWriter:
 
     def finish(self, planned: PlannedImage) -> None:
         """Writes the rows of a planned image whose files are written."""
-        if not planned.files:
-            self._skipped.append(planned.detections_row.filename)
         self._add_rows(planned.detections_row, planned.rows)
 
-    def write_failure(self, image_path: str, kind: str = "load-error") -> None:
+    def write_failure(self, image_path: str, failure: Failure) -> None:
         """
-        Writes the row of an image that could not be loaded, or with kind
-        "process-error" not detected, planned or written. It gets no
-        classification rows, as they would list detections its row does not.
+        Writes the row of an image that failed. It gets no classification
+        rows, as they would list detections its row does not.
         """
         file_name = os.path.basename(image_path)
-        self._failed.append(file_name)
-        self._add_rows(DetectionsRow(file_name, 0, kind, 0, "n/a"), [])
+        self._add_rows(DetectionsRow(file_name, 0, failure, 0, Cropped.FAILED), [])
 
     def _add_rows(self, detections_row: DetectionsRow, rows: list[ClassificationRow]) -> None:
         self._detections_rows.append(detections_row)
-        assert self._detections_csv is not None, "open() was not called"
-        self._detections_csv.writerow(detections_row)
-        if self._classification_csv is not None:
-            self._classification_rows += rows
-            self._classification_csv.writerows(rows)
+        self._data_files.write(detections_row, rows)
 
     def close(self, cancelled: bool) -> ExportResult:
-        """Closes the CSV files and returns the rows written."""
-        self._csv_files.close()
+        """Closes the CSV files and returns the outcome."""
+        self._data_files.close()
         return ExportResult(output_dir=self._output_dir, cancelled=cancelled, detections_rows=self._detections_rows,
-                           failed=self._failed, skipped=self._skipped, classification_rows=self._classification_rows)
+                            wrote_csv=self._options.write_csv)
 
 
 @dataclass(eq=False)
@@ -352,7 +338,7 @@ class ExportRun:
             if written:
                 self.writer.finish(planned)
             else:
-                self.writer.write_failure(planned.image.image_path, "process-error")
+                self.writer.write_failure(planned.image.image_path, Failure.PROCESS)
             self._wrote = None
             self._written += 1
         while self._events and self._writing is None:
@@ -361,10 +347,10 @@ class ExportRun:
                 yield item.index, len(self.paths), os.path.basename(item.path)
                 continue
             if item.image is None:
-                self.writer.write_failure(item.path)
+                self.writer.write_failure(item.path, Failure.LOAD)
             elif (item.detections is None
                   or (planned := self.writer.plan(item.path, item.image, item.detections, item.names)) is None):
-                self.writer.write_failure(item.path, "process-error")
+                self.writer.write_failure(item.path, Failure.PROCESS)
             elif planned.files:
                 self._writing = planned
                 continue

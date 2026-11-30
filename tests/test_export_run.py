@@ -19,10 +19,21 @@ from detectorist.export_files import (
     CSV_ENCODING,
     DETECTIONS_CSV_HEADER,
     DETECTIONS_CSV_NAME,
+    SETTINGS_JSON_NAME,
     ClassificationRow,
+    Cropped,
     DetectionsRow,
+    Failure,
 )
-from detectorist.export_planner import CropMode, CropSettings, DetectionFilter, ExportOptions
+from detectorist.export_planner import (
+    CropMode,
+    CropSettings,
+    DetectionFilter,
+    ExportOptions,
+    ImageFiles,
+    NamePrefix,
+    Require,
+)
 from detectorist.export_run import ExportWriter
 from detectorist.image_object import ImageObject
 from detectorist.jobs import CancelToken
@@ -31,6 +42,8 @@ from detectorist.structures import Detection, RankedName, Taxonomy
 from tests.fakes import FakeClassifier, FakeDetector, make_images
 
 CROP_SETTINGS = CropSettings(mode=CropMode.MOST_CONFIDENT_DETECTION, padding=0.0, aspect=(1, 1))
+# Writes a file for every image, so the tests see each one
+OPTIONS = ExportOptions(CROP_SETTINGS, require=Require.NONE)
 
 
 def always_continue(index, total, filename):
@@ -50,9 +63,10 @@ def run_export(qtbot, tmp_path_factory):
 
     def run(image_paths, detector, detection_confidence, output_dir, options, progress,
             class_filter=None, classifier=None, taxon_confidence=0.0):
-        writer = ExportWriter(output_dir, options, False, classifier is not None,
-                             classifier.patterns if classifier is not None else (), taxon_confidence)
-        writer.open()
+        options = replace(options, has_classifier=classifier is not None,
+                          crop_settings=replace(options.crop_settings, taxon_confidence=taxon_confidence))
+        writer = ExportWriter(output_dir, options, False, classifier.patterns if classifier is not None else (), "{}")
+
         def classifier_factory(_path, _patterns):
             assert classifier is not None  # only loaded below when there is one
             return classifier
@@ -92,7 +106,7 @@ def test_crop_export_run(tmp_path, run_export):
     output_dir = str(tmp_path / "out")
 
     result = run_export(paths, detector, detection_confidence=0.5,
-                       output_dir=output_dir, options=ExportOptions(CROP_SETTINGS),
+                       output_dir=output_dir, options=OPTIONS,
                        progress=always_continue)
 
     assert not result.cancelled
@@ -114,7 +128,7 @@ def test_source_image_aspect_is_resolved_per_image(tmp_path, run_export):
     settings = CropSettings(mode=CropMode.MOST_CONFIDENT_DETECTION, padding=0.0, aspect="source-image")
 
     run_export(landscape + portrait, detector, detection_confidence=0.5,
-              output_dir=output_dir, options=ExportOptions(settings),
+              output_dir=output_dir, options=replace(OPTIONS, crop_settings=settings),
               progress=always_continue)
 
     with Image.open(os.path.join(output_dir, "Fish_landscape_crop_1.png")) as crop:
@@ -129,7 +143,7 @@ def test_detections_below_confidence_are_dropped(tmp_path, run_export):
     output_dir = str(tmp_path / "out")
 
     result = run_export(paths, detector, detection_confidence=0.5,
-                       output_dir=output_dir, options=ExportOptions(CROP_SETTINGS),
+                       output_dir=output_dir, options=OPTIONS,
                        progress=always_continue)
 
     assert result.detections_rows == [("faint.png", 0, "N/A", 0, "no")]
@@ -144,7 +158,7 @@ def test_class_filter_drops_detections_of_other_classes(tmp_path, run_export):
     output_dir = str(tmp_path / "out")
 
     result = run_export(paths, detector, detection_confidence=0.5,
-                       output_dir=output_dir, options=ExportOptions(CROP_SETTINGS),
+                       output_dir=output_dir, options=OPTIONS,
                        progress=always_continue, class_filter="Crab")
 
     # The crab wins although the fish scores higher. An image without a crab counts as empty
@@ -163,7 +177,7 @@ def test_a_skipped_image_writes_no_file_but_keeps_its_row(tmp_path, run_export):
     output_dir = str(tmp_path / "out")
 
     result = run_export(paths, detector, detection_confidence=0.5, output_dir=output_dir,
-                        options=ExportOptions(CROP_SETTINGS, skip_no_detection=True), progress=always_continue)
+                        options=ExportOptions(CROP_SETTINGS, require=Require.DETECTION), progress=always_continue)
 
     assert sorted(name for name in os.listdir(output_dir) if name.endswith(".png")) == ["Fish_with_fish_crop_1.png"]
     assert result.detections_rows == [
@@ -173,12 +187,29 @@ def test_a_skipped_image_writes_no_file_but_keeps_its_row(tmp_path, run_export):
     assert result.skipped == ["empty.png"]
 
 
+def test_an_export_without_image_files_writes_the_rows_but_skips_nothing(tmp_path, run_export):
+    paths = make_images(tmp_path, ["with_fish.png", "empty.png"])
+    detector = FakeDetector({"with_fish.png": [Detection((10, 10, 20, 20), 0.9, "Fish")]})
+    output_dir = str(tmp_path / "out")
+
+    result = run_export(paths, detector, detection_confidence=0.5, output_dir=output_dir,
+                        options=ExportOptions(CROP_SETTINGS, image_files=ImageFiles.NONE, require=Require.DETECTION),
+                        progress=always_continue)
+
+    assert sorted(os.listdir(output_dir)) == [DETECTIONS_CSV_NAME, SETTINGS_JSON_NAME]
+    assert result.detections_rows == [
+        ("with_fish.png", 0.9, "Fish", 1, Cropped.CSV_ONLY),
+        ("empty.png", 0, "N/A", 0, Cropped.CSV_ONLY),
+    ]
+    assert result.skipped == []
+
+
 @pytest.mark.parametrize(("detections", "row"), [
     ([], ("a.png", 0, "N/A", 0, "no")),
     ([Detection((0, 0, 1, 1), 0.6, "Crab"), Detection((0, 0, 1, 1), 0.9, "Fish")], ("a.png", 0.9, "Fish", 2, "no")),
 ])
 def test_detections_row_reports_the_top_detection(detections, row):
-    assert DetectionsRow.from_detections("a.png", detections, "no") == row
+    assert DetectionsRow.from_detections("a.png", detections, Cropped.NO) == row
 
 
 def test_load_failure_skips_image_and_continues(tmp_path, run_export):
@@ -189,7 +220,7 @@ def test_load_failure_skips_image_and_continues(tmp_path, run_export):
     output_dir = str(tmp_path / "out")
 
     result = run_export(paths, detector, detection_confidence=0.5,
-                       output_dir=output_dir, options=ExportOptions(CROP_SETTINGS),
+                       output_dir=output_dir, options=OPTIONS,
                        progress=always_continue)
 
     assert not result.cancelled
@@ -214,7 +245,7 @@ def test_processing_failure_skips_image_and_continues(tmp_path, run_export):
     output_dir = str(tmp_path / "out")
 
     result = run_export(paths, detector, detection_confidence=0.5,
-                       output_dir=output_dir, options=ExportOptions(CROP_SETTINGS),
+                       output_dir=output_dir, options=OPTIONS,
                        progress=always_continue)
 
     assert not result.cancelled
@@ -234,7 +265,7 @@ def test_detection_without_area_is_exported_uncropped(tmp_path, run_export):
     output_dir = str(tmp_path / "out")
 
     result = run_export(paths, detector, detection_confidence=0.5,
-                       output_dir=output_dir, options=ExportOptions(CROP_SETTINGS),
+                       output_dir=output_dir, options=OPTIONS,
                        progress=always_continue)
 
     assert result.detections_rows == [("flat.png", 0.9, "Fish", 1, "no")]
@@ -254,7 +285,7 @@ def test_progress_can_cancel_the_run(tmp_path, run_export):
         return index < 1
 
     result = run_export(paths, detector, detection_confidence=0.5,
-                       output_dir=output_dir, options=ExportOptions(CROP_SETTINGS),
+                       output_dir=output_dir, options=OPTIONS,
                        progress=cancel_after_first)
 
     assert result.cancelled
@@ -270,12 +301,12 @@ def test_second_run_replaces_the_csv_of_the_first(tmp_path, run_export):
     paths = make_images(tmp_path, ["a.png", "b.png"])
     detector = FakeDetector({"a.png": [Detection((10, 10, 20, 20), 0.6, "Fish")]})
     run_export(paths, detector, detection_confidence=0.5,
-              output_dir=output_dir, options=ExportOptions(CROP_SETTINGS),
+              output_dir=output_dir, options=OPTIONS,
               progress=always_continue)
 
     detector2 = FakeDetector({"a.png": [Detection((10, 10, 20, 20), 0.95, "Fish")]})
     run_export([paths[0]], detector2, detection_confidence=0.5,
-              output_dir=output_dir, options=ExportOptions(CROP_SETTINGS),
+              output_dir=output_dir, options=OPTIONS,
               progress=always_continue)
 
     # b.png is not in the second run, so its row is gone, while its copy stays
@@ -289,7 +320,7 @@ def test_csv_is_utf8_with_bom_and_keeps_non_latin_filenames(tmp_path, run_export
     output_dir = str(tmp_path / "out")
 
     run_export(paths, FakeDetector(), detection_confidence=0.5,
-              output_dir=output_dir, options=ExportOptions(CROP_SETTINGS),
+              output_dir=output_dir, options=OPTIONS,
               progress=always_continue)
 
     with open(os.path.join(output_dir, DETECTIONS_CSV_NAME), "rb") as f:
@@ -308,7 +339,7 @@ def test_unwritable_csv_fails_before_any_image_is_processed(tmp_path, run_export
 
     with pytest.raises(OSError, match=f"Cannot write {DETECTIONS_CSV_NAME}"):
         run_export(paths, detector, detection_confidence=0.5,
-                  output_dir=str(output_dir), options=ExportOptions(CROP_SETTINGS),
+                  output_dir=str(output_dir), options=OPTIONS,
                   progress=always_continue)
 
     assert detector.detected == []
@@ -323,10 +354,8 @@ def read_classification_csv_rows(output_dir):
 def run_classified_sort(run_export, tmp_path, detections_by_file, classifier, taxon_confidence=0.0):
     """Export the images named in detections_by_file uncropped with a classifier. Returns the ExportResult."""
     paths = make_images(tmp_path, list(detections_by_file))
-    options = ExportOptions(replace(CROP_SETTINGS, taxon_confidence=taxon_confidence), crop=False,
-                            prefix_class=False, prefix_taxa=True, has_classifier=classifier is not None)
     return run_export(paths, FakeDetector(detections_by_file), detection_confidence=0.5,
-                     output_dir=str(tmp_path / "out"), options=options,
+                     output_dir=str(tmp_path / "out"), options=replace(OPTIONS, image_files=ImageFiles.WHOLE),
                      progress=always_continue, classifier=classifier, taxon_confidence=taxon_confidence)
 
 
@@ -358,15 +387,16 @@ def test_a_crowded_image_gets_a_classification_row_per_detection(tmp_path, run_e
     result = run_classified_sort(run_export, tmp_path, {"a.png": detections}, FakeClassifier())
 
     assert result.detections_rows[0].object_count == 35
-    assert len(result.classification_rows) == 35
+    assert len(read_classification_csv_rows(str(tmp_path / "out"))[1:]) == 35
 
 
 def test_detections_sharing_a_box_each_get_a_classification_row(tmp_path, run_export):
     detections = [Detection((10, 10, 20, 20), 0.9, "Fish"), Detection((10, 10, 20, 20), 0.7, "Fish")]
 
-    result = run_classified_sort(run_export, tmp_path, {"a.png": detections}, FakeClassifier())
+    run_classified_sort(run_export, tmp_path, {"a.png": detections}, FakeClassifier())
 
-    assert [(row.detection, row.score) for row in result.classification_rows] == [(1, 0.9), (2, 0.7)]
+    rows = read_classification_csv_rows(str(tmp_path / "out"))[1:]
+    assert [(row[1], row[3]) for row in rows] == [("1", "0.9"), ("2", "0.7")]
 
 
 def test_detections_csv_keeps_its_columns_with_a_classifier(tmp_path, run_export):
@@ -376,33 +406,34 @@ def test_detections_csv_keeps_its_columns_with_a_classifier(tmp_path, run_export
 
 
 @pytest.mark.parametrize(("taxon_confidence", "names"), [
-    (0.5, ["Pomacentridae", 0.99, "Amphiprion", 0.97, "", ""]),
-    (0.98, ["Pomacentridae", 0.99, "", "", "", ""]),
+    (0.5, ["Pomacentridae", "0.99", "Amphiprion", "0.97", "", ""]),
+    (0.98, ["Pomacentridae", "0.99", "", "", "", ""]),
     # Not identified at all, but still counted
     (1.0, ["", "", "", "", "", ""]),
 ])
 def test_ranks_below_the_taxon_confidence_are_left_empty(tmp_path, taxon_confidence, names, run_export):
-    result = run_classified_sort(run_export, tmp_path, {"a.png": [Detection((10, 10, 20, 20), 0.9, "Fish")]},
-                                 FakeClassifier(), taxon_confidence)
+    run_classified_sort(run_export, tmp_path, {"a.png": [Detection((10, 10, 20, 20), 0.9, "Fish")]},
+                        FakeClassifier(), taxon_confidence)
 
-    (row,) = result.classification_rows
-    assert [row.family, row.family_score, row.genus, row.genus_score, row.species, row.species_score] == names
+    (row,) = read_classification_csv_rows(str(tmp_path / "out"))[1:]
+    assert row[8:14] == names
 
 
 def test_classification_rows_cover_only_the_classes_the_classifier_names(tmp_path, run_export):
     crab, fish = Detection((10, 10, 20, 20), 0.9, "Crab"), Detection((30, 20, 10, 10), 0.8, "Fish")
 
-    result = run_classified_sort(run_export, tmp_path, {"a.png": [crab, fish]}, FakeClassifier(patterns=("Fish",)))
+    run_classified_sort(run_export, tmp_path, {"a.png": [crab, fish]}, FakeClassifier(patterns=("Fish",)))
 
-    assert [(row.filename, row.detection, row.class_name) for row in result.classification_rows] == [("a.png", 2, "Fish")]
+    rows = read_classification_csv_rows(str(tmp_path / "out"))[1:]
+    assert [row[:3] for row in rows] == [["a.png", "2", "Fish"]]
 
 
 def test_classification_boxes_are_clamped_to_the_image(tmp_path, run_export):
     # The images are 64 x 48
-    result = run_classified_sort(run_export, tmp_path, {"a.png": [Detection((-5, 40, 20, 20), 0.9, "Fish")]}, FakeClassifier())
+    run_classified_sort(run_export, tmp_path, {"a.png": [Detection((-5, 40, 20, 20), 0.9, "Fish")]}, FakeClassifier())
 
-    (row,) = result.classification_rows
-    assert (row.x, row.y, row.w, row.h) == (0, 40, 15, 8)
+    (row,) = read_classification_csv_rows(str(tmp_path / "out"))[1:]
+    assert row[4:8] == ["0", "40", "15", "8"]
 
 
 def test_without_a_classifier_no_classification_csv_is_written(tmp_path, run_export):
@@ -459,7 +490,7 @@ def test_best_classification_crop_follows_the_classifier(tmp_path, run_export):
 
     run_export(paths, FakeDetector({"a.png": [genus_only, species]}), detection_confidence=0.5,
               output_dir=str(tmp_path / "out"),
-              options=ExportOptions(settings), progress=always_continue, classifier=classifier, taxon_confidence=0.5)
+              options=replace(OPTIONS, crop_settings=settings, name_prefix=NamePrefix.CLASS), progress=always_continue, classifier=classifier, taxon_confidence=0.5)
 
     with Image.open(tmp_path / "out" / "Fish_a_crop_2.png") as crop:
         assert crop.size == (20, 16)
@@ -472,7 +503,7 @@ def test_best_classification_crop_falls_back_to_the_detection_when_the_classifie
 
     run_export(paths, FakeDetector({"a.png": detections}), detection_confidence=0.5,
               output_dir=str(tmp_path / "out"),
-              options=ExportOptions(settings), progress=always_continue,
+              options=replace(OPTIONS, crop_settings=settings, name_prefix=NamePrefix.CLASS), progress=always_continue,
               classifier=FakeClassifier(error=RuntimeError("out of memory")), taxon_confidence=0.5)
 
     with Image.open(tmp_path / "out" / "Fish_a_crop_1.png") as crop:
@@ -481,7 +512,7 @@ def test_best_classification_crop_falls_back_to_the_detection_when_the_classifie
 
 def test_an_image_that_fails_to_load_has_no_classification_rows(tmp_path, run_export):
     run_export([str(tmp_path / "missing.png")], FakeDetector(), detection_confidence=0.5,
-              output_dir=str(tmp_path / "out"), options=ExportOptions(CROP_SETTINGS),
+              output_dir=str(tmp_path / "out"), options=OPTIONS,
               progress=always_continue, classifier=FakeClassifier())
 
     assert read_classification_csv_rows(str(tmp_path / "out")) == [CLASSIFICATION_CSV_HEADER]
@@ -495,21 +526,20 @@ SORT_CROP_SETTINGS = replace(CROP_SETTINGS, taxon_confidence=0.5)
 OTHER = Detection((40, 10, 10, 10), 0.8, "Fish")
 
 
-def export(run_export, tmp_path, paths, detector, classifier, crop=True, crop_settings=SORT_CROP_SETTINGS, prefix=(False, True)):
+def export(run_export, tmp_path, paths, detector, classifier, image_files=ImageFiles.CROPS,
+           crop_settings=SORT_CROP_SETTINGS, prefix=NamePrefix.TAXA):
     """
     Export the images into tmp_path/out, named by taxon when there is a classifier, else by class.
-    prefix is the pair of prefix_class and prefix_taxa. Returns the ExportResult.
+    Returns the ExportResult.
     """
-    prefix_class, prefix_taxa = prefix
-    options = ExportOptions(crop_settings, crop=crop, prefix_class=prefix_class, prefix_taxa=prefix_taxa,
-                            has_classifier=classifier is not None)
+    options = replace(OPTIONS, crop_settings=crop_settings, image_files=image_files, name_prefix=prefix)
     return run_export(paths, detector, detection_confidence=0.5,
                      output_dir=str(tmp_path / "out"), options=options,
                      progress=always_continue, classifier=classifier, taxon_confidence=crop_settings.taxon_confidence)
 
 
 def exported(tmp_path):
-    return sorted(path.name for path in (tmp_path / "out").iterdir() if not path.name.endswith(".csv"))
+    return sorted(path.name for path in (tmp_path / "out").iterdir() if path.suffix not in (".csv", ".json"))
 
 
 def test_identified_crop_is_named_by_its_taxa(tmp_path, run_export):
@@ -568,7 +598,7 @@ def test_uncropped_export_copies_each_image_once_named_by_its_detection(tmp_path
     crop_settings = replace(SORT_CROP_SETTINGS, mode=CropMode.EACH_OBJECT)
 
     result = export(run_export, tmp_path, make_images(tmp_path, ["fish.png"]), FakeDetector({"fish.png": [FISH, OTHER]}),
-                    classifier, crop=False, crop_settings=crop_settings)
+                    classifier, image_files=ImageFiles.WHOLE, crop_settings=crop_settings)
 
     assert exported(tmp_path) == ["Pomacentridae_Amphiprion_ocellaris_fish.png"]
     with Image.open(tmp_path / "out" / "Pomacentridae_Amphiprion_ocellaris_fish.png") as copy:
@@ -593,9 +623,9 @@ def test_reexport_overwrites_same_named_crops_and_keeps_the_rest(tmp_path, run_e
 
 
 @pytest.mark.parametrize(("prefix", "expected"), [
-    ((True, False), ["Fish_fish_crop_1.png", "no-detection_empty.png"]),
-    ((True, True), ["Fish_Pomacentridae_Amphiprion_ocellaris_fish_crop_1.png", "no-detection_empty.png"]),
-    ((False, False), ["empty.png", "fish_crop_1.png"]),
+    (NamePrefix.CLASS, ["Fish_fish_crop_1.png", "no-detection_empty.png"]),
+    (NamePrefix.CLASS_AND_TAXA, ["Fish_Pomacentridae_Amphiprion_ocellaris_fish_crop_1.png", "no-detection_empty.png"]),
+    (NamePrefix.NONE, ["empty.png", "fish_crop_1.png"]),
 ])
 def test_export_with_a_classifier_can_name_by_class_and_taxa_or_keep_the_names(tmp_path, prefix, expected, run_export):
     export(run_export, tmp_path, make_images(tmp_path, ["fish.png", "empty.png"]), FakeDetector({"fish.png": [FISH]}),
@@ -606,13 +636,11 @@ def test_export_with_a_classifier_can_name_by_class_and_taxa_or_keep_the_names(t
 
 def test_writer_close_cancelled_keeps_rows_written(tmp_path):
     (path,) = make_images(tmp_path, ["a.png"])
-    writer = ExportWriter(str(tmp_path / "out"), ExportOptions(CROP_SETTINGS), exposure_correction=False,
-                          with_classification=False, patterns=[], taxon_confidence=0.0)
-    writer.open()
+    writer = ExportWriter(str(tmp_path / "out"), OPTIONS, exposure_correction=False, patterns=[], settings_json="{}")
     planned = writer.plan(path, ImageObject.create(path), [], {})
     assert planned is not None
     writer.finish(planned)
-    writer.write_failure(str(tmp_path / "gone.png"))
+    writer.write_failure(str(tmp_path / "gone.png"), Failure.LOAD)
 
     result = writer.close(cancelled=True)
 
@@ -627,9 +655,7 @@ def test_writer_close_cancelled_keeps_rows_written(tmp_path):
 @pytest.mark.parametrize("exposure_correction", [False, True])
 def test_writer_plans_crops_with_its_exposure_choice(tmp_path, exposure_correction):
     (path,) = make_images(tmp_path, ["a.png"])
-    writer = ExportWriter(str(tmp_path / "out"), ExportOptions(CROP_SETTINGS), exposure_correction,
-                          with_classification=False, patterns=[], taxon_confidence=0.0)
-    writer.open()
+    writer = ExportWriter(str(tmp_path / "out"), OPTIONS, exposure_correction, patterns=[], settings_json="{}")
 
     planned = writer.plan(path, ImageObject.create(path), [Detection((10, 10, 20, 20), 0.9, "Fish")], {})
     assert planned is not None
@@ -649,6 +675,86 @@ def test_a_classification_row_holds_the_list_fit_of_a_species_list(tmp_path, run
     assert read_classification_csv_rows(str(tmp_path / "out"))[1][-1] == str(FakeClassifier.LIST_FIT)
 
 
+def test_an_export_without_csv_files_keeps_the_rows_and_earlier_csv_files(tmp_path, run_export):
+    paths = make_images(tmp_path, ["with_fish.png"])
+    detector = FakeDetector({"with_fish.png": [Detection((10, 10, 20, 20), 0.9, "Fish")]})
+    output_dir = tmp_path / "out"
+    output_dir.mkdir()
+    for name in (DETECTIONS_CSV_NAME, CLASSIFICATION_CSV_NAME):
+        (output_dir / name).write_text("earlier")
+
+    result = run_export(paths, detector, detection_confidence=0.5, output_dir=str(output_dir),
+                        options=replace(OPTIONS, write_csv=False), progress=always_continue)
+
+    assert len(result.detections_rows) == 1
+    for name in (DETECTIONS_CSV_NAME, CLASSIFICATION_CSV_NAME):
+        assert (output_dir / name).read_text() == "earlier"
+    (image_file,) = [path for path in output_dir.iterdir() if path.suffix not in (".csv", ".json")]
+    assert image_file.suffix == ".png"
+
+
+@pytest.mark.parametrize("write_csv", [False, True])
+def test_an_unwritable_settings_file_fails_an_export_up_front(tmp_path, write_csv):
+    # A directory in its place cannot be opened for writing on any platform
+    (tmp_path / SETTINGS_JSON_NAME).mkdir()
+    (tmp_path / DETECTIONS_CSV_NAME).write_text("earlier")
+
+    with pytest.raises(OSError, match=SETTINGS_JSON_NAME):
+        ExportWriter(str(tmp_path), replace(OPTIONS, write_csv=write_csv), False, (), "{}")
+
+    assert (tmp_path / DETECTIONS_CSV_NAME).read_text() == "earlier"
+
+
+@pytest.mark.parametrize("locked", [DETECTIONS_CSV_NAME, CLASSIFICATION_CSV_NAME])
+def test_a_locked_csv_file_fails_an_export_and_keeps_the_other_files(tmp_path, locked):
+    names = [DETECTIONS_CSV_NAME, CLASSIFICATION_CSV_NAME, SETTINGS_JSON_NAME]
+    for name in names:
+        # A directory in its place cannot be opened for writing on any platform
+        if name == locked:
+            (tmp_path / name).mkdir()
+        else:
+            (tmp_path / name).write_text("earlier")
+
+    with pytest.raises(OSError, match=locked):
+        ExportWriter(str(tmp_path), replace(OPTIONS, has_classifier=True), False, (), "{}")
+
+    assert [(tmp_path / name).read_text() for name in names if name != locked] == ["earlier", "earlier"]
+
+
+def test_a_locked_csv_file_leaves_no_empty_files(tmp_path):
+    (tmp_path / CLASSIFICATION_CSV_NAME).mkdir()
+
+    with pytest.raises(OSError, match=CLASSIFICATION_CSV_NAME):
+        ExportWriter(str(tmp_path), replace(OPTIONS, has_classifier=True), False, (), "{}")
+
+    assert [path.name for path in tmp_path.iterdir()] == [CLASSIFICATION_CSV_NAME]
+
+
+def test_a_locked_classification_csv_to_remove_fails_an_export_and_keeps_the_other_files(tmp_path):
+    (tmp_path / CLASSIFICATION_CSV_NAME).mkdir()
+    for name in (DETECTIONS_CSV_NAME, SETTINGS_JSON_NAME):
+        (tmp_path / name).write_text("earlier")
+
+    with pytest.raises(OSError, match=f"Cannot write {CLASSIFICATION_CSV_NAME}"):
+        ExportWriter(str(tmp_path), OPTIONS, False, (), "{}")
+
+    for name in (DETECTIONS_CSV_NAME, SETTINGS_JSON_NAME):
+        assert (tmp_path / name).read_text() == "earlier"
+
+
+def test_an_export_replaces_longer_data_files_of_an_earlier_one(tmp_path):
+    for name in (DETECTIONS_CSV_NAME, CLASSIFICATION_CSV_NAME, SETTINGS_JSON_NAME):
+        (tmp_path / name).write_text("earlier" * 100)
+    writer = ExportWriter(str(tmp_path), OPTIONS, False, (), "{}")
+    writer.close(cancelled=False)
+
+    assert (tmp_path / SETTINGS_JSON_NAME).read_bytes() == b"{}"
+    # One byte order mark, by which Excel tells the encoding
+    content = (tmp_path / DETECTIONS_CSV_NAME).read_bytes()
+    assert content == b"\xef\xbb\xbf" + ",".join(DETECTIONS_CSV_HEADER).encode() + b"\r\n"
+    assert not (tmp_path / CLASSIFICATION_CSV_NAME).exists()
+
+
 def crop_numbers(tmp_path) -> list[str]:
     """The numbers at the end of the names of the crops written, in name order."""
     return [name.removesuffix(".png").rsplit("_crop_", 1)[1] for name in exported(tmp_path)]
@@ -662,13 +768,12 @@ THREE = [Detection((2, 2, 10, 10), 0.9, "Fish"), Detection((20, 2, 10, 10), 0.8,
          Detection((40, 2, 10, 10), 0.7, "Fish")]
 
 
-def test_crops_skipped_by_skip_unidentified_leave_a_gap_matching_the_classification_rows(tmp_path, run_export):
+def test_crops_skipped_by_require_family_leave_a_gap_matching_the_classification_rows(tmp_path, run_export):
     first, middle, last = THREE
     unidentified = Taxonomy(RankedName("Pomacentridae", 0.1), RankedName("Amphiprion", 0.1), RankedName("Amphiprion_ocellaris", 0.1))
     classifier = FakeClassifier(taxonomy_by_box={first.box: SPECIES, middle.box: unidentified, last.box: SPECIES})
     each_object = replace(SORT_CROP_SETTINGS, mode=CropMode.EACH_OBJECT)
-    options = ExportOptions(each_object, prefix_taxa=False, has_classifier=True, skip_no_detection=True,
-                            skip_unidentified=True)
+    options = replace(OPTIONS, crop_settings=each_object, name_prefix=NamePrefix.NONE, require=Require.FAMILY)
 
     run_export(make_images(tmp_path, ["a.png"]), FakeDetector({"a.png": THREE}), detection_confidence=0.5,
                output_dir=str(tmp_path / "out"), options=options, progress=always_continue, classifier=classifier,
@@ -681,7 +786,7 @@ def test_crops_skipped_by_skip_unidentified_leave_a_gap_matching_the_classificat
 def test_equal_detections_get_crops_of_their_own(tmp_path, run_export):
     export(run_export, tmp_path, make_images(tmp_path, ["a.png"]),
            FakeDetector({"a.png": [THREE[0], Detection(*THREE[0])]}), FakeClassifier(),
-           crop_settings=replace(SORT_CROP_SETTINGS, mode=CropMode.EACH_OBJECT), prefix=(False, False))
+           crop_settings=replace(SORT_CROP_SETTINGS, mode=CropMode.EACH_OBJECT), prefix=NamePrefix.NONE)
 
     assert crop_numbers(tmp_path) == ["1", "2"]
 
@@ -693,7 +798,7 @@ def test_a_single_crop_carries_the_number_of_its_detection_and_row(tmp_path, run
     settings = replace(SORT_CROP_SETTINGS, mode=CropMode.BEST_CLASSIFICATION)
 
     export(run_export, tmp_path, make_images(tmp_path, ["a.png"]), FakeDetector({"a.png": THREE}), classifier,
-           crop_settings=settings, prefix=(False, False))
+           crop_settings=settings, prefix=NamePrefix.NONE)
 
     assert crop_numbers(tmp_path) == ["3"]
     third_row = read_classification_csv_rows(str(tmp_path / "out"))[3]
@@ -706,7 +811,7 @@ def test_classification_rows_of_the_named_classes_leave_gaps_matching_the_crops(
 
     export(run_export, tmp_path, make_images(tmp_path, ["a.png"]), FakeDetector({"a.png": detections}),
            FakeClassifier(patterns=("Fish",)), crop_settings=replace(SORT_CROP_SETTINGS, mode=CropMode.EACH_OBJECT),
-           prefix=(True, False))
+           prefix=NamePrefix.CLASS)
 
     assert exported(tmp_path) == ["Crab_a_crop_1.png", "Crab_a_crop_3.png", "Fish_a_crop_2.png", "Fish_a_crop_4.png"]
     assert row_numbers(tmp_path) == ["2", "4"]

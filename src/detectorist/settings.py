@@ -20,6 +20,9 @@ from .export_planner import (
     CropSettings,
     DetectionFilter,
     ExportOptions,
+    ImageFiles,
+    NamePrefix,
+    Require,
     aspect_ratio_setting,
 )
 
@@ -192,24 +195,20 @@ class Settings:
                                           default=0, low=0, high=50)
 
     # Export settings
-    export_crop_images = DefaultedSetting(GROUP_EXPORT, bool,
-                                          "Whether Export crops the images or copies them whole, as last chosen in the Export dialog.",
-                                          default=ExportOptions.crop)
-    export_prefix_class = DefaultedSetting(GROUP_EXPORT, bool,
-                                           "Whether exported file names start with the detected class, as last chosen in the Export dialog.",
-                                           default=ExportOptions.prefix_class)
-    export_prefix_taxa = DefaultedSetting(GROUP_EXPORT, bool,
-                                          "Whether exported file names hold the identified family, genus and species, "
-                                          "as last chosen in the Export dialog. Kept while no classifier is selected.",
-                                          default=ExportOptions.prefix_taxa)
-    export_skip_no_detection = DefaultedSetting(GROUP_EXPORT, bool,
-                                                "Whether Export writes no file for images without detections, "
-                                                "as last chosen in the Export dialog.",
-                                                default=ExportOptions.skip_no_detection)
-    export_skip_unidentified = DefaultedSetting(GROUP_EXPORT, bool,
-                                                "Whether Export also leaves out detections not identified to family, "
-                                                "as last chosen in the Export dialog. Kept while no classifier is selected.",
-                                                default=ExportOptions.skip_unidentified)
+    export_image_files = EnumSetting(GROUP_EXPORT, ImageFiles,
+                                     "Whether Export writes crops, whole images or no image files, as last chosen in the Export dialog.",
+                                     default=ExportOptions.image_files)
+    export_name_prefix = EnumSetting(GROUP_EXPORT, NamePrefix,
+                                     "What exported file names start with, as last chosen in the Export dialog. "
+                                     "Taxa are kept while no classifier is selected.",
+                                     default=ExportOptions.name_prefix)
+    export_require = EnumSetting(GROUP_EXPORT, Require,
+                                 "What Export requires to write an image file, as last chosen in the Export dialog. "
+                                 "The family is kept while no classifier is selected.",
+                                 default=ExportOptions.require)
+    export_write_csv = DefaultedSetting(GROUP_EXPORT, bool,
+                                        "Whether Export writes the CSV files, as last chosen in the Export dialog.",
+                                        default=ExportOptions.write_csv)
     export_detection_class = Setting(GROUP_EXPORT, str,
                                   "The class chosen in Show, whose detections alone are exported, or None for all classes.")
 
@@ -322,12 +321,18 @@ class Settings:
         """The filter of an export, with the class in effect, as the one stored may not be the loaded model's."""
         return DetectionFilter(self.detection_min_confidence_percent / 100.0, class_filter)
 
-    def export_options(self, crop_settings: CropSettings, has_classifier: bool) -> ExportOptions:
-        """The export options stored, with crop_settings, which the window takes from its widgets."""
-        return ExportOptions(crop_settings, crop=self.export_crop_images, prefix_class=self.export_prefix_class,
-                             prefix_taxa=self.export_prefix_taxa, has_classifier=has_classifier,
-                             skip_no_detection=self.export_skip_no_detection,
-                             skip_unidentified=self.export_skip_unidentified)
+    def export_options(self, has_classifier: bool) -> ExportOptions:
+        """The options of an export, with whether it uses a classifier, as the one stored may not fit the loaded model."""
+        return ExportOptions(self.crop_settings(), image_files=self.export_image_files,
+                             name_prefix=self.export_name_prefix, has_classifier=has_classifier,
+                             require=self.export_require, write_csv=self.export_write_csv)
+
+    def save_export_options(self, options: ExportOptions) -> None:
+        """Stores the choices of the Export dialog, without the crop settings."""
+        self.set(Settings.export_image_files, options.image_files)
+        self.set(Settings.export_name_prefix, options.name_prefix)
+        self.set(Settings.export_require, options.require)
+        self.set(Settings.export_write_csv, options.write_csv)
 
     def reset_to_defaults(self) -> None:
         """Clears the portable settings, leaving recent folders and the window layout untouched."""
@@ -354,10 +359,10 @@ class Settings:
             groups[setting.group][setting.key] = used[setting] if setting in used else self.get(setting)
         return json.dumps({"app_version": __version__, "settings": groups}, indent=2)
 
-    def export_to_file(self, path: Path, used: dict[Setting[Any], Any] | None = None) -> None:
-        """Writes the portable settings to a settings file, with used as in to_json()."""
+    def export_to_file(self, path: Path) -> None:
+        """Writes the portable settings to a settings file."""
         with open(utils.long_path(str(path)), "w", encoding="utf-8") as f:
-            f.write(self.to_json(used))
+            f.write(self.to_json())
 
     def import_from_file(self, path: Path) -> None:
         """
