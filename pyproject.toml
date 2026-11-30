@@ -312,6 +312,10 @@ reportMissingTypeArgument = "error"
 # "# pyright: standard" line at its top, below a "# Not strict:" comment that says why.
 strict = ["src/detectorist"]
 
+[tool.ty.analysis]
+# scripts/nuitka_qml_plugin.py imports Nuitka, which only the build group installs
+allowed-unresolved-imports = ["nuitka.**"]
+
 [tool.pytest]
 testpaths = ["tests"]
 addopts = [
