@@ -63,7 +63,7 @@ class CropMode(StrEnum):
 
 
 DEFAULT_CROP_MODE = CropMode.EACH_OBJECT
-DEFAULT_ASPECT: Aspect = "source-image"
+DEFAULT_ASPECT: Aspect = "detection-frame"
 
 
 @dataclass(frozen=True)

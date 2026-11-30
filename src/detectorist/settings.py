@@ -189,7 +189,7 @@ class Settings:
                                          validate=lambda value: value in ASPECT_BY_SETTING)
     crop_padding_percent = PercentSetting(GROUP_CROP,
                                           "Padding added around a crop, in percent of the detection's width and height.",
-                                          default=15, low=0, high=50)
+                                          default=0, low=0, high=50)
 
     # Export settings
     export_crop_images = DefaultedSetting(GROUP_EXPORT, bool,

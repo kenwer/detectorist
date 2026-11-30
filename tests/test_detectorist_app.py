@@ -1109,7 +1109,7 @@ def test_reset_settings_restores_the_default_aspect_ratio(window, monkeypatch):
 
     window.ui.reset_settings_action.trigger()
 
-    assert window.ui.crop_ratio_combo_box.currentData() == "source-image"
+    assert window.ui.crop_ratio_combo_box.currentData() == "detection-frame"
 
 
 def recent_menu_texts(window) -> list[str]:

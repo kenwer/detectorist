@@ -230,8 +230,8 @@ def test_resolve_keeps_the_defaults(settings):
     assert settings.detection_min_confidence_percent == 75
     assert settings.classification_min_confidence_percent == 70
     assert settings.crop_mode == "each-object"
-    assert settings.crop_aspect_ratio == "source-image"
-    assert settings.crop_padding_percent == 15
+    assert settings.crop_aspect_ratio == "detection-frame"
+    assert settings.crop_padding_percent == 0
     assert settings.image_correct_exposure is True
     assert settings.export_crop_images is True
 

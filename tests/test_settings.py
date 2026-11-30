@@ -37,7 +37,7 @@ def test_values_keep_their_type_across_a_reopen(settings, settings_file):
     settings.image_correct_exposure = False
     settings.crop_mode = "most-centered"
     settings.crop_aspect_ratio = "3:2"
-    settings.crop_padding_percent = 0
+    settings.crop_padding_percent = 20
     settings.export_crop_images = False
     settings.export_prefix_class = True
     settings.export_prefix_taxa = False
@@ -53,7 +53,7 @@ def test_values_keep_their_type_across_a_reopen(settings, settings_file):
     assert reopened.image_correct_exposure is False
     assert reopened.crop_mode == "most-centered"
     assert reopened.crop_aspect_ratio == "3:2"
-    assert reopened.crop_padding_percent == 0
+    assert reopened.crop_padding_percent == 20
     assert reopened.export_crop_images is False
     assert reopened.export_prefix_class is True
     assert reopened.export_prefix_taxa is False
@@ -188,7 +188,7 @@ def test_reset_clears_the_portable_settings_but_keeps_recent_and_layout(settings
     assert settings.detection_model is None
     assert settings.classification_min_confidence_percent == 70
     assert settings.image_correct_exposure is True
-    assert settings.crop_padding_percent == 15
+    assert settings.crop_padding_percent == 0
     assert settings.export_detection_class is None
     assert settings.recent_folders == ["/photos/a"]
     assert settings.window_geometry == QByteArray(b"\x01")
@@ -232,7 +232,7 @@ def test_export_writes_unset_settings_as_their_default_or_null(settings, tmp_pat
     settings.export_to_file(export_path)
 
     exported = json.loads(export_path.read_text())["settings"]
-    assert exported["crop"] == {"mode": "each-object", "aspect_ratio": "source-image", "padding_percent": 15}
+    assert exported["crop"] == {"mode": "each-object", "aspect_ratio": "detection-frame", "padding_percent": 0}
     assert exported["model"]["detection_model"] is None
 
 
