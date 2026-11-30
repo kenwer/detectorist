@@ -90,8 +90,8 @@ Updates: at every start the app checks for updates. When a newer version is avai
 -   Optionally configure the crop mode, aspect ratio and padding, then choose `Export Images...` in the File menu (`Ctrl+E`). The Export dialog previews the files and lets you choose:
     - All images, or only the selected ones.
     - Whether to skip images without detections and, with a classifier, also crops not identified to family. Skipped images are still listed in `detectorist-detections.csv`, marked `skipped`.
-    - Whether to crop each detection (`Fish_IMG_0042_crop.jpg`) or copy the whole image (`Fish_IMG_0042.jpg`).
-    - What the file names start with: the class, the taxa (with a classifier), both, or nothing (`Fish_in-focus_Pomacentridae_Amphiprion_ocellaris_IMG_0042_crop.jpg`). Taxa name every rank that reaches the taxon confidence and `unidentified` for the rest (`Pomacentridae_Amphiprion_unidentified_IMG_0042_crop.jpg`). Images without detections start with `no-detection_`.
+    - Whether to crop each detection (`Fish_IMG_0042_crop_1.jpg`, from a RAW image `Fish_IMG_0042_ARW_crop_1.png`) or copy the whole image (`Fish_IMG_0042.jpg`).
+    - What the file names start with: the class, the taxa (with a classifier), both, or nothing (`Fish_in-focus_Pomacentridae_Amphiprion_ocellaris_IMG_0042_crop_1.jpg`). Taxa name every rank that reaches the taxon confidence and `unidentified` for the rest (`Pomacentridae_Amphiprion_unidentified_IMG_0042_crop_1.jpg`). Images without detections start with `no-detection_`.
     - The output folder: a `processed` subdirectory of the image folder, or another folder. The original images are never changed.
     - Only the detections of the class chosen in `Show` are exported, as the dialog notes.
     - Files from an earlier export are overwritten where the names match and kept otherwise.
@@ -154,7 +154,7 @@ Written with a classifier. One row per exported detection whose class the classi
 | Column | Meaning |
 | --- | --- |
 | Filename | The image's file name, without its folder. |
-| Detection | The number of the detection within its image, from 1, the highest confidence score first. |
+| Detection | The number of the exported detection within its image, from 1, the highest confidence score first. Detections of classes the classifier does not name get no row, so the numbers can have gaps. It is the number in the names of the crops (`_crop_3` is detection 3), which might have gaps where a detection was not cropped. |
 | Class name | The class the detection model assigned, as `Detected` in the results table. |
 | Confidence score | The detection model's confidence in that class, as the `Score` next to `Detected` in the results table. |
 | x, y | The top-left corner of the bounding box in pixels, counted from the top-left corner of the image. The image is upright, as Detectorist shows it, with any EXIF orientation applied. |

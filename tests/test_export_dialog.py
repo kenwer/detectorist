@@ -140,7 +140,7 @@ def test_skipping_unidentified_takes_skipping_images_without_detections(make_dia
 
 @pytest.mark.parametrize(("preview_image", "name"), [
     (PreviewImage(IMAGES[0], [], 100, 100, {}), "no-detection_IMG_0040.jpg"),
-    (PreviewImage(IMAGES[0], [FISH], 100, 100, {}), "unidentified_IMG_0040_crop.jpg"),
+    (PreviewImage(IMAGES[0], [FISH], 100, 100, {}), "unidentified_IMG_0040_crop_1.jpg"),
 ])
 def test_example_names_the_files_of_an_image_the_skip_choices_leave_out(make_dialog, preview_image, name):
     dialog = make_dialog(skip_no_detection=True, skip_unidentified=True, preview_image=preview_image)
@@ -227,14 +227,14 @@ def test_preview_shows_an_example_and_the_naming_scheme(make_dialog):
     assert preview_lines(make_dialog()) == [
         "Naming scheme:",
         "<output folder>",
-        "    <Family>_<Genus>_<Species>_<Filename>_crop[_<n>].jpg",
+        "    <Family>_<Genus>_<Species>_<Filename>_crop_<n>.jpg",
         "    ...and 3 more images",
         "    detectorist-detections.csv",
         "    detectorist-settings.json",
         "",
         "Example:",
         "reef A/processed/",
-        "    Pomacentridae_Amphiprion_ocellaris_IMG_0040_crop.jpg",
+        "    Pomacentridae_Amphiprion_ocellaris_IMG_0040_crop_1.jpg",
         "    ...and 3 more images",
         "    detectorist-detections.csv",
         "    detectorist-settings.json",

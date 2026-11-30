@@ -188,7 +188,7 @@ class ExportDialog(QDialog):
         names = (preview_image.file_names(example_options)
                  if preview_image and preview_image.path in images else None)
         example = [count_noun(len(images), "image")] if names is None else names + more
-        ext = os.path.splitext(names[0] if names else images[0])[1]
+        ext = os.path.splitext(preview_image.path if preview_image and names else images[0])[1]
         scheme = [options.name_scheme(ext), *more]
 
         def block(label: str, top: str, entries: list[str]) -> str:

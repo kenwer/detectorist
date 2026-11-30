@@ -13,6 +13,8 @@
 - Improved Export:
   - The `Crop (Export)` panel is now `Crop`. `Show Crop Frames` in the View menu (`C`) hides the crop frames.
   - Crops have the aspect ratio of the detection frame and no padding by default, also on the command line.
+  - Crops are always numbered, by the Detection number in the classification CSV (`_crop_1`). Earlier exports numbered them from 0, and left a single crop unnumbered.
+  - Crops of RAW images name the RAW extension (`IMG_ARW_crop_1.png`), so they no longer overwrite those of a PNG of the same name.
   - Settings files with settings or values this version does not know, such as those of earlier versions, are not imported.
 - [Dev] Export writes its files in a `WriteWorker` thread instead of the GUI thread, and the `ImageWorker` is renamed `DecodeWorker`.
 ### Fixed

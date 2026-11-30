@@ -633,7 +633,7 @@ def test_export_writes_crops_csv_and_settings(qtbot, window, folder, monkeypatch
 
     export(window)
 
-    assert (output / "Fish_a_crop.png").is_file()
+    assert (output / "Fish_a_crop_1.png").is_file()
     assert (output / "no-detection_b.png").is_file()
     assert (output / DETECTIONS_CSV_NAME).is_file()
     exported = json.loads((output / SETTINGS_JSON_NAME).read_text())["settings"]
@@ -656,7 +656,7 @@ def test_skipping_images_without_detections_counts_them_in_the_toast(qtbot, wind
 
     export(window, skip_no_detection=True)
 
-    assert sorted(path.name for path in output.glob("*.png")) == ["Fish_a_crop.png"]
+    assert sorted(path.name for path in output.glob("*.png")) == ["Fish_a_crop_1.png"]
     assert toasts[-1][:3] == ("success", "Detectorist", "Finished exporting images, 1 image skipped.")
     assert window.settings.export_skip_no_detection
 
@@ -689,7 +689,7 @@ def test_quick_export_with_a_classifier_names_the_crops_by_taxon(qtbot, species_
     export(window)
 
     assert sorted(path.name for path in output.glob("*.png")) == [
-        "Pomacentridae_Amphiprion_ocellaris_a_crop.png", "no-detection_b.png"]
+        "Pomacentridae_Amphiprion_ocellaris_a_crop_1.png", "no-detection_b.png"]
     assert toasts[-1][:3] == ("success", "Detectorist", "Finished exporting images.")
 
 
@@ -719,7 +719,7 @@ def test_exports_respect_the_class_filter(qtbot, window, folder, monkeypatch, de
 
     # Without the filter the higher scoring fish would name both images
     output = folder / "processed"
-    assert sorted(path.name for path in output.glob("*.png")) == ["Crab_a_crop.png", "no-detection_b.png"]
+    assert sorted(path.name for path in output.glob("*.png")) == ["Crab_a_crop_1.png", "no-detection_b.png"]
     assert json.loads((output / SETTINGS_JSON_NAME).read_text())["settings"]["export"]["detection_class"] == "Crab"
 
 
@@ -782,7 +782,7 @@ def test_cancelling_an_export_stops_it_without_a_success_toast(qtbot, window, fo
     export(window)
 
     assert window.ui.status_bar.currentMessage() == "Exporting images cancelled."
-    assert (output / "Fish_a_crop.png").is_file()
+    assert (output / "Fish_a_crop_1.png").is_file()
     assert not (output / "no-detection_b.png").exists()
     assert toasts == []
     assert not window.ui.open_output_folder_action.isEnabled()
@@ -1835,7 +1835,7 @@ def test_export_without_a_prefix_keeps_the_names(qtbot, window, folder, monkeypa
 
     export(window, prefix=(False, False))
 
-    assert sorted(path.name for path in output.glob("*.png")) == ["a_crop.png", "b.png"]
+    assert sorted(path.name for path in output.glob("*.png")) == ["a_crop_1.png", "b.png"]
 
 
 def test_export_into_another_folder_writes_everything_there(qtbot, window, folder, tmp_path, monkeypatch, detector_factory):
@@ -1845,7 +1845,7 @@ def test_export_into_another_folder_writes_everything_there(qtbot, window, folde
 
     export(window, output_dir=target)
 
-    assert (target / "Fish_a_crop.png").is_file()
+    assert (target / "Fish_a_crop_1.png").is_file()
     assert (target / DETECTIONS_CSV_NAME).is_file()
     assert (target / SETTINGS_JSON_NAME).is_file()
     assert not output.exists()
@@ -1885,7 +1885,7 @@ def test_export_dialog_previews_the_shown_image(qtbot, window, folder, monkeypat
     export(window, cancel=True)
 
     preview = OPENED_DIALOGS[-1].ui.preview_label.text()
-    assert "    Fish_a_crop.png\n" in preview
+    assert "    Fish_a_crop_1.png\n" in preview
     assert f"    {DETECTIONS_CSV_NAME}\n" in preview
 
 

@@ -94,7 +94,6 @@ class RawImageObject(ImageObject):
 
     def save_cropped(self, rect: tuple[int, int, int, int], output_path: str, exposure_correction: bool = False):
         """Saves a cropped version of the RAW image as a 16-bit PNG file."""
-        output_path = os.path.splitext(output_path)[0] + '.png'
         logger.debug("Cropping RAW image file: %s", self.image_path)
 
         x, y, w, h = rect

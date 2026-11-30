@@ -55,7 +55,7 @@ def test_exports_a_folder_with_the_defaults(export, photos, tmp_path):
     assert len(csv_lines(out)) == 4  # header and one row per image
     # Each object is cropped by default, an image without detections is copied whole and marked
     assert sorted(os.listdir(out)) == sorted([
-        "Fish_a_crop.png", "no-detection_b.png", "Fish_c_crop_0.png", "Crab_c_crop_1.png", DETECTIONS_CSV_NAME, SETTINGS_JSON_NAME])
+        "Fish_a_crop_1.png", "no-detection_b.png", "Fish_c_crop_1.png", "Crab_c_crop_2.png", DETECTIONS_CSV_NAME, SETTINGS_JSON_NAME])
     assert "[3/3] c.png" in printed
     assert f"Exported 3 images to {out}." in printed
     used = json.loads((out / SETTINGS_JSON_NAME).read_text())["settings"]
@@ -140,7 +140,7 @@ def test_the_class_filter_limits_the_export(export, photos, tmp_path):
 
     export(str(photos), "-o", str(out), "--detection-class", "Crab")
 
-    assert "Crab_c_crop.png" in os.listdir(out)
+    assert "Crab_c_crop_1.png" in os.listdir(out)
     assert not any(name.startswith("Fish") for name in os.listdir(out))
 
 
@@ -182,7 +182,7 @@ def test_the_classifier_names_the_exported_detections(export, photos, tmp_path, 
 
     assert status == ExitStatus.OK
     assert len(csv_lines(out, CLASSIFICATION_CSV_NAME)) == 4  # header and one row per detection
-    assert "Pomacentridae_Amphiprion_ocellaris_a_crop.png" in os.listdir(out)
+    assert "Pomacentridae_Amphiprion_ocellaris_a_crop_1.png" in os.listdir(out)
     used = json.loads((out / SETTINGS_JSON_NAME).read_text())["settings"]["model"]
     assert used["classification_model"] == species_model
 

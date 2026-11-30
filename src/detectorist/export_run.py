@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from .cache import ImageStore
-from .classifier import detections_to_classify
+from .classifier import class_matches
 from .export_files import (
     CLASSIFICATION_CSV_HEADER,
     CLASSIFICATION_CSV_NAME,
@@ -41,14 +41,16 @@ logger = logging.getLogger(__name__)
 MAX_UNWRITTEN = 2
 
 
-def classification_rows(image: ImageObject, named: list[Detection], taxonomy_by_box: Mapping[Box, Taxonomy],
-                        taxon_confidence: float) -> list[ClassificationRow]:
+def classification_rows(image: ImageObject, detections: list[Detection], patterns: Sequence[str],
+                        taxonomy_by_box: Mapping[Box, Taxonomy], taxon_confidence: float) -> list[ClassificationRow]:
     """
-    The classification CSV rows of one image: one per named detection,
-    numbered from 1 in the order of named (see detections_to_classify). A
-    detection without any identified rank still gets its row, so it is
-    counted. So does one missing from taxonomy_by_box because the classifier
-    failed (see ClassificationRow.from_taxonomy).
+    The classification CSV rows of one image: one per detection whose class
+    the classifier names (see class_matches). Rows are numbered from 1 by
+    position in detections, which come sorted by score, so the detections of
+    other classes leave gaps. The same number is in the names of the crops
+    (see ExportOptions.plan). A detection without any identified rank still
+    gets its row. So does one missing from taxonomy_by_box because the
+    classifier failed (see ClassificationRow.from_taxonomy).
 
     The box is clamped to the image (see clamp_box).
     """
@@ -56,7 +58,7 @@ def classification_rows(image: ImageObject, named: list[Detection], taxonomy_by_
     return [ClassificationRow.from_taxonomy(file_name, number, detection,
                                             clamp_box(detection.box, image.width, image.height),
                                             taxonomy_by_box.get(detection.box), taxon_confidence)
-            for number, detection in enumerate(named, start=1)]
+            for number, detection in enumerate(detections, start=1) if class_matches(patterns, detection.class_name)]
 
 
 @dataclass
@@ -167,8 +169,7 @@ class ExportWriter:
         try:
             rows: list[ClassificationRow] = []
             if self._with_classification:
-                named = detections_to_classify(detections, 0.0, self._patterns)
-                rows = classification_rows(image, named, names, self._taxon_confidence)
+                rows = classification_rows(image, detections, self._patterns, names, self._taxon_confidence)
             files = self._options.plan(file_name, detections, image.height, image.width, names)
             if not files:
                 cropped = "skipped"

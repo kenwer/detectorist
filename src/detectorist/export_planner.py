@@ -14,6 +14,7 @@ from types import MappingProxyType
 from typing import Literal
 
 from .classifier import identified_ranks
+from .image_object import crop_extension
 from .structures import RANK_COUNT, Box, Detection, PlannedFile, RankedName, Rect, Taxonomy
 
 type Aspect = tuple[int, int] | Literal["detection-frame", "source-image"]
@@ -105,8 +106,13 @@ class ExportOptions:
         """
         The files exporting one image writes.
 
-        A crop is named <prefix>_<stem>_crop<ext>, numbered _crop_<i> when the
-        image yields several (the EACH_OBJECT crop mode). Without crop, or
+        A crop is named <prefix>_<stem>_crop_<n><ext>, n being the number of
+        its detection in detections, counted from 1 (the Detection column of
+        the classification CSV). The crop of a RAW image is a PNG that names
+        the RAW extension too (see _crop_ending). Detections come sorted by
+        score, as the detector returns them, so n is the rank by score. It is
+        counted before any filtering here, so skipped detections leave gaps and
+        a single crop keeps the number of its detection. Without crop, or
         without a usable crop rectangle, the whole image is copied once as
         <prefix>_<stem><ext>, named by the detection the crop mode would crop,
         or the top score where the mode crops each object or no box has an area.
@@ -122,9 +128,10 @@ class ExportOptions:
         identified to family at the taxon confidence count, so the crop mode
         picks among them, and an image without one plans no file either.
         """
+        numbered = list(enumerate(detections, start=1))
         if self._skips_unidentified():
-            detections = [d for d in detections if self._identified(taxonomy_by_box.get(d.box))]
-        if self.skip_no_detection and not detections:
+            numbered = [(n, d) for n, d in numbered if self._identified(taxonomy_by_box.get(d.box))]
+        if self.skip_no_detection and not numbered:
             return []
         stem, ext = os.path.splitext(file_name)
 
@@ -136,30 +143,30 @@ class ExportOptions:
                 return UNIDENTIFIED
             return taxon_prefix(identified_ranks(taxonomy, self.crop_settings.taxon_confidence))
 
-        def name(detection: Detection | None, suffix: str) -> str:
+        def name(detection: Detection | None, ending: str) -> str:
             if detection is None:
                 prefix = [NO_DETECTION] if self.prefix_class or self.prefix_taxa else []
             else:
                 prefix = [part_name(part, detection) for part in self._prefix_parts()]
-            return f"{'_'.join([*prefix, stem])}{suffix}{ext}"
+            return f"{'_'.join([*prefix, stem])}{ending}"
 
-        targets = _plan_crop_targets(detections, image_height, image_width, self.crop_settings, taxonomy_by_box)
+        targets = _plan_crop_targets(numbered, image_height, image_width, self.crop_settings, taxonomy_by_box)
         if self.crop and targets:
-            return [PlannedFile(rect, name(detection, f"_crop_{i}" if len(targets) > 1 else "_crop"))
-                    for i, (rect, detection) in enumerate(targets)]
-        if not detections:
+            return [PlannedFile(rect, name(detection, _crop_ending(ext, number)))
+                    for rect, number, detection in targets]
+        if not numbered:
             named = None
         elif self.crop_settings.mode is CropMode.EACH_OBJECT or not targets:
-            named = max(detections, key=lambda d: d.score)
+            named = max((d for _, d in numbered), key=lambda d: d.score)
         else:
-            _, named = targets[0]
-        return [PlannedFile(None, name(named, ""))]
+            _, _, named = targets[0]
+        return [PlannedFile(None, name(named, ext))]
 
     def name_scheme(self, ext: str) -> str:
         """The names plan() gives, with placeholders for the parts that vary, for the Export preview."""
         prefix = [_PLACEHOLDERS[part] for part in self._prefix_parts()]
-        # Several crops of one image are numbered, a single crop is not
-        return f"{'_'.join([*prefix, '<Filename>'])}{'_crop[_<n>]' if self.crop else ''}{ext}"
+        ending = _crop_ending(ext, "<n>") if self.crop else ext
+        return f"{'_'.join([*prefix, '<Filename>'])}{ending}"
 
     def _identified(self, taxonomy: Taxonomy | None) -> bool:
         """Whether the classifier named a detection to at least its family, see identified_ranks."""
@@ -201,7 +208,19 @@ def plan_crops(detections: list[Detection], image_height: int, image_width: int,
         taxonomy_by_box: What the classifier named the detections, read by
             BEST_CLASSIFICATION only. Detections missing here count as unidentified.
     """
-    return [rect for rect, _ in _plan_crop_targets(detections, image_height, image_width, settings, taxonomy_by_box)]
+    return [rect for rect, _, _ in _plan_crop_targets(list(enumerate(detections, start=1)), image_height, image_width,
+                                                      settings, taxonomy_by_box)]
+
+
+def _crop_ending(ext: str, number: int | str) -> str:
+    """
+    What the name of a crop ends with, for an image with the extension ext.
+    One that crops do not keep goes before it, so the crops of IMG.ARW
+    (IMG_ARW_crop_1.png) do not overwrite those of IMG.PNG.
+    """
+    crop_ext = crop_extension(ext)
+    source = "" if crop_ext == ext else f"_{ext.removeprefix('.')}"
+    return f"{source}_crop_{number}{crop_ext}"
 
 
 def safe_name(name: str) -> str:
@@ -222,33 +241,29 @@ def taxon_prefix(ranks: Sequence[RankedName]) -> str:
     return "_".join([*(safe_name(n) for n in names), UNIDENTIFIED])
 
 
-def _plan_crop_targets(detections: list[Detection], image_height: int, image_width: int, settings: CropSettings,
-                       taxonomy_by_box: Mapping[Box, Taxonomy]) -> list[tuple[Rect, Detection]]:
-    """The crop rectangles the crop mode frames, each with the detection it frames. See plan_crops."""
+def _plan_crop_targets(numbered: list[tuple[int, Detection]], image_height: int, image_width: int,
+                       settings: CropSettings,
+                       taxonomy_by_box: Mapping[Box, Taxonomy]) -> list[tuple[Rect, int, Detection]]:
+    """The crop rectangles the crop mode frames, each with the number and detection it frames. See plan_crops."""
     # A box without area cannot be framed and would divide by zero in the aspect fit
-    detections = [d for d in detections if d.box[2] > 0 and d.box[3] > 0]
-    if not detections:
-        return []
-    chosen = _detections_to_frame(detections, image_height, image_width, settings, taxonomy_by_box)
-    return [(_frame(d.box, image_height, image_width, settings.padding, settings.aspect), d) for d in chosen]
+    chosen = [(n, d) for n, d in numbered if d.box[2] > 0 and d.box[3] > 0]
+    if chosen and settings.mode is not CropMode.EACH_OBJECT:
+        chosen = [max(chosen, key=lambda item: _crop_priority(item[1], image_height, image_width, settings,
+                                                              taxonomy_by_box))]
+    return [(_frame(d.box, image_height, image_width, settings.padding, settings.aspect), n, d) for n, d in chosen]
 
 
-def _detections_to_frame(detections: list[Detection], image_height: int, image_width: int, settings: CropSettings,
-                         taxonomy_by_box: Mapping[Box, Taxonomy]) -> list[Detection]:
-    """The detections the crop mode frames, one per crop."""
+def _crop_priority(detection: Detection, image_height: int, image_width: int, settings: CropSettings,
+                   taxonomy_by_box: Mapping[Box, Taxonomy]) -> tuple[float, ...]:
+    """Orders detections by how well they fit a crop mode that frames one of them."""
     match settings.mode:
-        case CropMode.EACH_OBJECT:
-            return list(detections)
-        case CropMode.MOST_CONFIDENT_DETECTION:
-            chosen = max(detections, key=lambda d: d.score)
         case CropMode.MOST_CENTERED:
-            def distance_to_center(d: Detection) -> float:
-                x, y, w, h = d.box
-                return math.hypot(x + w / 2 - image_width / 2, y + h / 2 - image_height / 2)
-            chosen = min(detections, key=distance_to_center)
+            x, y, w, h = detection.box
+            return (-math.hypot(x + w / 2 - image_width / 2, y + h / 2 - image_height / 2),)
         case CropMode.BEST_CLASSIFICATION:
-            chosen = max(detections, key=lambda d: _classification_quality(d, taxonomy_by_box.get(d.box), settings.taxon_confidence))
-    return [chosen]
+            return _classification_quality(detection, taxonomy_by_box.get(detection.box), settings.taxon_confidence)
+        case _:
+            return (detection.score,)
 
 
 def _classification_quality(detection: Detection, taxonomy: Taxonomy | None, taxon_confidence: float) -> tuple[int, float, float]:

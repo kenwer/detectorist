@@ -96,7 +96,7 @@ def test_crop_export_run(tmp_path, run_export):
                        progress=always_continue)
 
     assert not result.cancelled
-    assert os.path.isfile(os.path.join(output_dir, "Fish_with_fish_crop.png"))
+    assert os.path.isfile(os.path.join(output_dir, "Fish_with_fish_crop_1.png"))
     assert os.path.isfile(os.path.join(output_dir, "no-detection_empty.png"))
     assert read_detections_csv_rows(output_dir) == [
         DETECTIONS_CSV_HEADER,
@@ -117,9 +117,9 @@ def test_source_image_aspect_is_resolved_per_image(tmp_path, run_export):
               output_dir=output_dir, options=ExportOptions(settings),
               progress=always_continue)
 
-    with Image.open(os.path.join(output_dir, "Fish_landscape_crop.png")) as crop:
+    with Image.open(os.path.join(output_dir, "Fish_landscape_crop_1.png")) as crop:
         assert crop.size == (30, 20)
-    with Image.open(os.path.join(output_dir, "Fish_portrait_crop.png")) as crop:
+    with Image.open(os.path.join(output_dir, "Fish_portrait_crop_1.png")) as crop:
         assert crop.size == (20, 30)
 
 
@@ -152,7 +152,7 @@ def test_class_filter_drops_detections_of_other_classes(tmp_path, run_export):
         ("both.png", 0.8, "Crab", 1, "yes"),
         ("fish_only.png", 0, "N/A", 0, "no"),
     ]
-    with Image.open(os.path.join(output_dir, "Crab_both_crop.png")) as crop:
+    with Image.open(os.path.join(output_dir, "Crab_both_crop_1.png")) as crop:
         assert crop.size == (10, 10)
     assert os.path.isfile(os.path.join(output_dir, "no-detection_fish_only.png"))
 
@@ -165,7 +165,7 @@ def test_a_skipped_image_writes_no_file_but_keeps_its_row(tmp_path, run_export):
     result = run_export(paths, detector, detection_confidence=0.5, output_dir=output_dir,
                         options=ExportOptions(CROP_SETTINGS, skip_no_detection=True), progress=always_continue)
 
-    assert sorted(name for name in os.listdir(output_dir) if name.endswith(".png")) == ["Fish_with_fish_crop.png"]
+    assert sorted(name for name in os.listdir(output_dir) if name.endswith(".png")) == ["Fish_with_fish_crop_1.png"]
     assert result.detections_rows == [
         ("with_fish.png", 0.9, "Fish", 1, "yes"),
         ("empty.png", 0, "N/A", 0, "skipped"),
@@ -199,7 +199,7 @@ def test_load_failure_skips_image_and_continues(tmp_path, run_export):
         ("good_b.png", 0, "N/A", 0, "no"),
     ]
     assert result.failed == ["missing.png"]
-    assert os.path.isfile(os.path.join(output_dir, "Fish_good_a_crop.png"))
+    assert os.path.isfile(os.path.join(output_dir, "Fish_good_a_crop_1.png"))
     assert os.path.isfile(os.path.join(output_dir, "no-detection_good_b.png"))
 
 
@@ -339,7 +339,7 @@ def test_classification_row_has_a_field_per_csv_column():
 
 
 def test_every_named_detection_gets_a_classification_row(tmp_path, run_export):
-    detections = [Detection((30, 20, 10, 10), 0.8, "Fish"), Detection((10, 10, 20, 20), 0.9, "Fish")]
+    detections = [Detection((10, 10, 20, 20), 0.9, "Fish"), Detection((30, 20, 10, 10), 0.8, "Fish")]
 
     run_classified_sort(run_export, tmp_path, {"a.png": detections}, FakeClassifier())
 
@@ -394,7 +394,7 @@ def test_classification_rows_cover_only_the_classes_the_classifier_names(tmp_pat
 
     result = run_classified_sort(run_export, tmp_path, {"a.png": [crab, fish]}, FakeClassifier(patterns=("Fish",)))
 
-    assert [(row.filename, row.detection, row.class_name) for row in result.classification_rows] == [("a.png", 1, "Fish")]
+    assert [(row.filename, row.detection, row.class_name) for row in result.classification_rows] == [("a.png", 2, "Fish")]
 
 
 def test_classification_boxes_are_clamped_to_the_image(tmp_path, run_export):
@@ -461,7 +461,7 @@ def test_best_classification_crop_follows_the_classifier(tmp_path, run_export):
               output_dir=str(tmp_path / "out"),
               options=ExportOptions(settings), progress=always_continue, classifier=classifier, taxon_confidence=0.5)
 
-    with Image.open(tmp_path / "out" / "Fish_a_crop.png") as crop:
+    with Image.open(tmp_path / "out" / "Fish_a_crop_2.png") as crop:
         assert crop.size == (20, 16)
 
 
@@ -475,7 +475,7 @@ def test_best_classification_crop_falls_back_to_the_detection_when_the_classifie
               options=ExportOptions(settings), progress=always_continue,
               classifier=FakeClassifier(error=RuntimeError("out of memory")), taxon_confidence=0.5)
 
-    with Image.open(tmp_path / "out" / "Fish_a_crop.png") as crop:
+    with Image.open(tmp_path / "out" / "Fish_a_crop_1.png") as crop:
         assert crop.size == (10, 10)
 
 
@@ -515,13 +515,13 @@ def exported(tmp_path):
 def test_identified_crop_is_named_by_its_taxa(tmp_path, run_export):
     export(run_export, tmp_path, make_images(tmp_path, ["fish.png"]), FakeDetector({"fish.png": [FISH]}), FakeClassifier(SPECIES))
 
-    assert exported(tmp_path) == ["Pomacentridae_Amphiprion_ocellaris_fish_crop.png"]
+    assert exported(tmp_path) == ["Pomacentridae_Amphiprion_ocellaris_fish_crop_1.png"]
 
 
 def test_partly_identified_crop_names_the_ranks_it_reached(tmp_path, run_export):
     export(run_export, tmp_path, make_images(tmp_path, ["fish.png"]), FakeDetector({"fish.png": [FISH]}), FakeClassifier(GENUS_ONLY))
 
-    assert exported(tmp_path) == ["Pomacentridae_Amphiprion_unidentified_fish_crop.png"]
+    assert exported(tmp_path) == ["Pomacentridae_Amphiprion_unidentified_fish_crop_1.png"]
 
 
 def test_each_object_crops_are_named_by_their_own_detection(tmp_path, run_export):
@@ -531,15 +531,15 @@ def test_each_object_crops_are_named_by_their_own_detection(tmp_path, run_export
     export(run_export, tmp_path, make_images(tmp_path, ["fish.png"]), FakeDetector({"fish.png": [FISH, OTHER]}), classifier,
            crop_settings=crop_settings)
 
-    assert exported(tmp_path) == ["Pomacentridae_Amphiprion_ocellaris_fish_crop_0.png",
-                                  "Pomacentridae_Amphiprion_unidentified_fish_crop_1.png"]
+    assert exported(tmp_path) == ["Pomacentridae_Amphiprion_ocellaris_fish_crop_1.png",
+                                  "Pomacentridae_Amphiprion_unidentified_fish_crop_2.png"]
 
 
 def test_a_failed_classification_names_the_crop_unidentified(tmp_path, run_export):
     export(run_export, tmp_path, make_images(tmp_path, ["fish.png"]), FakeDetector({"fish.png": [FISH]}),
            FakeClassifier(error=RuntimeError("out of memory")))
 
-    assert exported(tmp_path) == ["unidentified_fish_crop.png"]
+    assert exported(tmp_path) == ["unidentified_fish_crop_1.png"]
 
 
 def test_unsafe_class_names_are_made_safe(tmp_path, run_export):
@@ -547,7 +547,7 @@ def test_unsafe_class_names_are_made_safe(tmp_path, run_export):
 
     export(run_export, tmp_path, make_images(tmp_path, ["a.png"]), FakeDetector({"a.png": [odd]}), None)
 
-    assert exported(tmp_path) == ["Sea star_urchin_a_crop.png"]
+    assert exported(tmp_path) == ["Sea star_urchin_a_crop_1.png"]
 
 
 @pytest.mark.parametrize("classifier", [None, FakeClassifier(SPECIES)])
@@ -560,7 +560,7 @@ def test_image_without_detections_is_copied_as_no_detection(tmp_path, classifier
 def test_detection_only_crops_are_named_by_class(tmp_path, run_export):
     export(run_export, tmp_path, make_images(tmp_path, ["fish.png", "empty.png"]), FakeDetector({"fish.png": [FISH]}), None)
 
-    assert exported(tmp_path) == ["Fish_fish_crop.png", "no-detection_empty.png"]
+    assert exported(tmp_path) == ["Fish_fish_crop_1.png", "no-detection_empty.png"]
 
 
 def test_uncropped_export_copies_each_image_once_named_by_its_detection(tmp_path, run_export):
@@ -579,7 +579,7 @@ def test_uncropped_export_copies_each_image_once_named_by_its_detection(tmp_path
 def test_reexport_overwrites_same_named_crops_and_keeps_the_rest(tmp_path, run_export):
     paths = make_images(tmp_path, ["fish.png"])
     detector, classifier = FakeDetector({"fish.png": [FISH]}), FakeClassifier(GENUS_ONLY)
-    unidentified = tmp_path / "out" / "Pomacentridae_Amphiprion_unidentified_fish_crop.png"
+    unidentified = tmp_path / "out" / "Pomacentridae_Amphiprion_unidentified_fish_crop_1.png"
 
     export(run_export, tmp_path, paths, detector, classifier)
     unidentified.write_bytes(b"stale")
@@ -588,14 +588,14 @@ def test_reexport_overwrites_same_named_crops_and_keeps_the_rest(tmp_path, run_e
 
     # A lower taxon confidence names the species, so the crop gets another name and the earlier one stays
     export(run_export, tmp_path, paths, detector, classifier, crop_settings=replace(SORT_CROP_SETTINGS, taxon_confidence=0.2))
-    assert exported(tmp_path) == ["Pomacentridae_Amphiprion_ocellaris_fish_crop.png",
-                                  "Pomacentridae_Amphiprion_unidentified_fish_crop.png"]
+    assert exported(tmp_path) == ["Pomacentridae_Amphiprion_ocellaris_fish_crop_1.png",
+                                  "Pomacentridae_Amphiprion_unidentified_fish_crop_1.png"]
 
 
 @pytest.mark.parametrize(("prefix", "expected"), [
-    ((True, False), ["Fish_fish_crop.png", "no-detection_empty.png"]),
-    ((True, True), ["Fish_Pomacentridae_Amphiprion_ocellaris_fish_crop.png", "no-detection_empty.png"]),
-    ((False, False), ["empty.png", "fish_crop.png"]),
+    ((True, False), ["Fish_fish_crop_1.png", "no-detection_empty.png"]),
+    ((True, True), ["Fish_Pomacentridae_Amphiprion_ocellaris_fish_crop_1.png", "no-detection_empty.png"]),
+    ((False, False), ["empty.png", "fish_crop_1.png"]),
 ])
 def test_export_with_a_classifier_can_name_by_class_and_taxa_or_keep_the_names(tmp_path, prefix, expected, run_export):
     export(run_export, tmp_path, make_images(tmp_path, ["fish.png", "empty.png"]), FakeDetector({"fish.png": [FISH]}),
@@ -647,3 +647,66 @@ def test_a_classification_row_holds_the_list_fit_of_a_species_list(tmp_path, run
     run_classified_sort(run_export, tmp_path, {"a.png": [detection]}, FakeClassifier().with_species(["Aa_bb"]))
 
     assert read_classification_csv_rows(str(tmp_path / "out"))[1][-1] == str(FakeClassifier.LIST_FIT)
+
+
+def crop_numbers(tmp_path) -> list[str]:
+    """The numbers at the end of the names of the crops written, in name order."""
+    return [name.removesuffix(".png").rsplit("_crop_", 1)[1] for name in exported(tmp_path)]
+
+
+def row_numbers(tmp_path) -> list[str]:
+    return [row[1] for row in read_classification_csv_rows(str(tmp_path / "out"))[1:]]
+
+
+THREE = [Detection((2, 2, 10, 10), 0.9, "Fish"), Detection((20, 2, 10, 10), 0.8, "Fish"),
+         Detection((40, 2, 10, 10), 0.7, "Fish")]
+
+
+def test_crops_skipped_by_skip_unidentified_leave_a_gap_matching_the_classification_rows(tmp_path, run_export):
+    first, middle, last = THREE
+    unidentified = Taxonomy(RankedName("Pomacentridae", 0.1), RankedName("Amphiprion", 0.1), RankedName("Amphiprion_ocellaris", 0.1))
+    classifier = FakeClassifier(taxonomy_by_box={first.box: SPECIES, middle.box: unidentified, last.box: SPECIES})
+    each_object = replace(SORT_CROP_SETTINGS, mode=CropMode.EACH_OBJECT)
+    options = ExportOptions(each_object, prefix_taxa=False, has_classifier=True, skip_no_detection=True,
+                            skip_unidentified=True)
+
+    run_export(make_images(tmp_path, ["a.png"]), FakeDetector({"a.png": THREE}), detection_confidence=0.5,
+               output_dir=str(tmp_path / "out"), options=options, progress=always_continue, classifier=classifier,
+               taxon_confidence=0.5)
+
+    assert crop_numbers(tmp_path) == ["1", "3"]
+    assert row_numbers(tmp_path) == ["1", "2", "3"]
+
+
+def test_equal_detections_get_crops_of_their_own(tmp_path, run_export):
+    export(run_export, tmp_path, make_images(tmp_path, ["a.png"]),
+           FakeDetector({"a.png": [THREE[0], Detection(*THREE[0])]}), FakeClassifier(),
+           crop_settings=replace(SORT_CROP_SETTINGS, mode=CropMode.EACH_OBJECT), prefix=(False, False))
+
+    assert crop_numbers(tmp_path) == ["1", "2"]
+
+
+def test_a_single_crop_carries_the_number_of_its_detection_and_row(tmp_path, run_export):
+    species = Taxonomy(RankedName("Pomacentridae", 0.9), RankedName("Amphiprion", 0.9), RankedName("Amphiprion_ocellaris", 0.9))
+    genus_only = GENUS_ONLY
+    classifier = FakeClassifier(taxonomy_by_box={THREE[0].box: genus_only, THREE[1].box: genus_only, THREE[2].box: species})
+    settings = replace(SORT_CROP_SETTINGS, mode=CropMode.BEST_CLASSIFICATION)
+
+    export(run_export, tmp_path, make_images(tmp_path, ["a.png"]), FakeDetector({"a.png": THREE}), classifier,
+           crop_settings=settings, prefix=(False, False))
+
+    assert crop_numbers(tmp_path) == ["3"]
+    third_row = read_classification_csv_rows(str(tmp_path / "out"))[3]
+    assert third_row[1] == "3" and third_row[4] == str(THREE[2].box[0])
+
+
+def test_classification_rows_of_the_named_classes_leave_gaps_matching_the_crops(tmp_path, run_export):
+    detections = [Detection((2, 2, 10, 10), 0.9, "Crab"), Detection((20, 2, 10, 10), 0.8, "Fish"),
+                  Detection((40, 2, 10, 10), 0.7, "Crab"), Detection((2, 20, 10, 10), 0.6, "Fish")]
+
+    export(run_export, tmp_path, make_images(tmp_path, ["a.png"]), FakeDetector({"a.png": detections}),
+           FakeClassifier(patterns=("Fish",)), crop_settings=replace(SORT_CROP_SETTINGS, mode=CropMode.EACH_OBJECT),
+           prefix=(True, False))
+
+    assert exported(tmp_path) == ["Crab_a_crop_1.png", "Crab_a_crop_3.png", "Fish_a_crop_2.png", "Fish_a_crop_4.png"]
+    assert row_numbers(tmp_path) == ["2", "4"]

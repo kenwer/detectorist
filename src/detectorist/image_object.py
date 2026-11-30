@@ -65,6 +65,12 @@ def supported_extensions() -> tuple[str, ...]:
     return HEIF_EXTENSIONS + RAW_EXTENSIONS + STANDARD_IMG_EXTENSIONS
 
 
+def crop_extension(extension: str) -> str:
+    """The extension of the crops of an image file with the given one. RAW formats cannot be written, so PNG stands in."""
+    from .raw_image_object import RAW_EXTENSIONS
+    return ".png" if extension.lower() in RAW_EXTENSIONS else extension
+
+
 def is_supported_image(path: str) -> bool:
     """Whether path has the extension of a supported image, in any case."""
     return path.lower().endswith(supported_extensions())
@@ -729,8 +735,8 @@ class ImageObject (ABC):
     def save_cropped(self, rect: tuple[int, int, int, int], output_path: str, exposure_correction: bool = False):
         """
         Saves a cropped version of the image to the specified output directory.
-        The cropped image retains the original file format and file extension except
-        for RAW files are encoded as 16bit PNG as we cannot save proprietary raw file formats.
+        The cropped image retains the original file format, except for RAW files,
+        which are encoded as 16-bit PNG (see crop_extension).
 
         Args:
             rect (tuple): A tuple of (x, y, width, height) for the crop.

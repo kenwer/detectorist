@@ -52,7 +52,7 @@ class ClassificationRow(NamedTuple):
     Taxonomy).
     """
     filename: str
-    detection: int  # Numbered from 1 within the image
+    detection: int  # Numbered from 1 among the detections the export keeps, gaps are those of other classes
     class_name: str
     score: float
     x: int
@@ -71,7 +71,7 @@ class ClassificationRow(NamedTuple):
     def from_taxonomy(cls, file_name: str, number: int, detection: Detection, box: Box,
                       taxonomy: Taxonomy | None, taxon_confidence: float) -> ClassificationRow:
         """
-        The row of one named detection, numbered within its image, with box
+        The row of one named detection, with its number within its image and box
         as its (x1, y1, x2, y2) corners. A rank scoring below
         taxon_confidence is left empty, and so is every rank below it, as in
         the tooltip (see identified_ranks). Without a taxonomy, because the
