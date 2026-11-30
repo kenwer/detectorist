@@ -23,7 +23,7 @@ from .export_planner import ASPECT_RATIOS, CropMode, aspect_ratio_setting
 from .settings import Setting, Settings
 
 EXPORT_COMMAND = "export"
-# Stands for no classifier where --classifier takes a model name
+# Stands for no classifier where --classification-model takes a model name
 NO_CLASSIFIER = "none"
 
 
@@ -53,8 +53,8 @@ class ExportArgs:
     paths: tuple[str, ...]
     output: str
     settings_file: str | None = None
-    model: str | None = None  # file or manifest name of the detection model, None for the settings' choice
-    classifier: str | None = None  # likewise for the classifier, NO_CLASSIFIER for none
+    detection_model: str | None = None  # its file or manifest name, None for the settings' choice
+    classification_model: str | None = None  # likewise, NO_CLASSIFIER for none
     species_list: str | None = None  # a species list file to restrict the classifier to
     use_species_list: bool = True  # False ignores the species lists the settings hold
     # The portable settings the options set, applied over the settings file
@@ -112,10 +112,10 @@ def build_export_parser() -> argparse.ArgumentParser:
     parser.add_argument("-v", "--verbose", action="store_true", help="also print the log")
 
     models = parser.add_argument_group("models")
-    models.add_argument("--model", metavar="NAME",
+    models.add_argument("--detection-model", metavar="NAME",
                         help="detection model, by its name or file name. Defaults to the settings file's, "
                              "or the only one installed.")
-    models.add_argument("--classifier", metavar="NAME",
+    models.add_argument("--classification-model", metavar="NAME",
                         help=f"classifier, by its name or file name, or '{NO_CLASSIFIER}'")
     species = models.add_mutually_exclusive_group()
     species.add_argument("--species-list", metavar="FILE",
@@ -129,18 +129,18 @@ def build_export_parser() -> argparse.ArgumentParser:
                         help=f"minimum score in percent for a family, genus or species to be named "
                              f"(default {Settings.classification_min_confidence_percent.default})")
     classes = models.add_mutually_exclusive_group()
-    classes.add_argument("--class", dest="class_filter", metavar="NAME",
+    classes.add_argument("--detection-class", metavar="NAME",
                          help="export only the detections of this class, like the window's Show filter")
     classes.add_argument("--all-classes", action="store_true", help="export the detections of every class")
 
     crop = parser.add_argument_group("cropping")
     crop.add_argument("--crop-mode", choices=[mode.value for mode in CropMode],
                       help=f"which detections are cropped (default {Settings.crop_mode.default})")
-    crop.add_argument("--aspect", choices=[aspect_ratio_setting(aspect) for _, aspect in ASPECT_RATIOS],
+    crop.add_argument("--crop-aspect", choices=[aspect_ratio_setting(aspect) for _, aspect in ASPECT_RATIOS],
                       metavar="RATIO",
-                      help="aspect ratio of the crops: source_image, detection_frame, or W:H such as 3:2 "
+                      help="aspect ratio of the crops: source-image, detection-frame, or W:H such as 3:2 "
                            f"(default {Settings.crop_aspect_ratio.default})")
-    crop.add_argument("--padding", type=_int_in(0, 50), metavar="PCT",
+    crop.add_argument("--crop-padding", type=_int_in(0, 50), metavar="PCT",
                       help=f"padding around a crop in percent of the detection's size "
                            f"(default {Settings.crop_padding_percent.default})")
     crop.add_argument("--exposure-correction", action=argparse.BooleanOptionalAction,
@@ -170,15 +170,15 @@ _SETTING_OPTIONS: dict[str, Setting[Any]] = {
     "min_detection_conf": Settings.detection_min_confidence_percent,
     "min_taxon_conf": Settings.classification_min_confidence_percent,
     "crop_mode": Settings.crop_mode,
-    "aspect": Settings.crop_aspect_ratio,
-    "padding": Settings.crop_padding_percent,
+    "crop_aspect": Settings.crop_aspect_ratio,
+    "crop_padding": Settings.crop_padding_percent,
     "exposure_correction": Settings.image_correct_exposure,
     "crop_images": Settings.export_crop_images,
     "prefix_class": Settings.export_prefix_class,
     "prefix_taxa": Settings.export_prefix_taxa,
     "skip_no_detection": Settings.export_skip_no_detection,
     "skip_unidentified": Settings.export_skip_unidentified,
-    "class_filter": Settings.export_class_filter,
+    "detection_class": Settings.export_detection_class,
 }
 
 
@@ -210,10 +210,10 @@ def parse_export_args(argv: Sequence[str]) -> ExportArgs:
     overrides: dict[Setting[Any], Any] = {setting: getattr(namespace, dest) for dest, setting in _SETTING_OPTIONS.items()
                                           if getattr(namespace, dest) is not None}
     if namespace.all_classes:
-        overrides[Settings.export_class_filter] = None
+        overrides[Settings.export_detection_class] = None
     return ExportArgs(
         paths=tuple(namespace.paths), output=namespace.output, settings_file=namespace.settings_file,
-        model=namespace.model, classifier=namespace.classifier, species_list=namespace.species_list,
-        use_species_list=namespace.use_species_list, overrides=overrides, models_dir=namespace.models_dir,
-        quiet=namespace.quiet, verbose=namespace.verbose)
+        detection_model=namespace.detection_model, classification_model=namespace.classification_model,
+        species_list=namespace.species_list, use_species_list=namespace.use_species_list, overrides=overrides,
+        models_dir=namespace.models_dir, quiet=namespace.quiet, verbose=namespace.verbose)
 

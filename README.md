@@ -187,14 +187,14 @@ detectorist export PATH... -o DIR [options]
 | --- | --- |
 | `-o`, `--output DIR` | The folder the images and CSV files are written to, created if missing. |
 | `--settings FILE` | Take the settings from a `detectorist-settings.json`, e.g. of an export made in the window. |
-| `--model NAME` | The detection model, by its name as the app shows it or its file name. Needed if more than one is installed. |
-| `--classifier NAME` | The classifier, by name or file name, or `none`. |
+| `--detection-model NAME` | The detection model, by its name as the app shows it or its file name. Needed if more than one is installed. |
+| `--classification-model NAME` | The classifier, by name or file name, or `none`. |
 | `--species-list FILE`, `--no-species-list` | Restrict the classifier to the species, genera or families listed in a text file, one per line, as in the species list dialog. Or ignore the species list of the settings file. |
 | `--min-detection-conf PCT`, `--min-taxon-conf PCT` | `Min. detection conf.` and `Min. taxon conf.` in percent. |
-| `--class NAME`, `--all-classes` | Export only the detections of one class, as `Show` does, or of all classes. |
-| `--crop-mode MODE` | `most_confident`, `most_centered`, `each_object` or `best_classification`. |
-| `--aspect RATIO` | `source_image`, `detection_frame`, or a ratio such as `3:2`. |
-| `--padding PCT` | The padding around a crop in percent. |
+| `--detection-class NAME`, `--all-classes` | Export only the detections of one class, as `Show` does, or of all classes. |
+| `--crop-mode MODE` | `most-confident`, `most-centered`, `each-object` or `best-classification`. |
+| `--crop-aspect RATIO` | `source-image`, `detection-frame`, or a ratio such as `3:2`. |
+| `--crop-padding PCT` | The padding around a crop in percent. |
 | `--whole-images`, `--crop` | Copy the images whole, or crop them. |
 | `--[no-]prefix-class`, `--[no-]prefix-taxa` | What the file names start with. |
 | `--[no-]skip-no-detection`, `--[no-]skip-unidentified` | Which images and detections are left out. |
@@ -208,7 +208,7 @@ Examples:
 ```
 # Crop each fish of a dive with the fish model and classifier
 detectorist export ~/dives/2026-11-03 -o ~/dives/2026-11-03/processed \
-    --model "Fish Segmentation (Focus-Aware)" --classifier "Generic Fish Species Classification"
+    --detection-model "Fish Segmentation (Focus-Aware)" --classification-model "Generic Fish Species Classification"
 
 # Repeat an export made in the window on another folder
 detectorist export ~/dives/2026-11-04 -o ~/dives/2026-11-04/processed \

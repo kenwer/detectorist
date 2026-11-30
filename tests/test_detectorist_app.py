@@ -619,7 +619,7 @@ def test_export_writes_crops_csv_and_settings(qtbot, window, folder, monkeypatch
     exported = json.loads((output / SETTINGS_JSON_NAME).read_text())["settings"]
     assert exported["model"]["detection_min_confidence_percent"] == 50
     assert exported["export"] == {"crop_images": True, "prefix_class": False, "prefix_taxa": True,
-                                  "skip_no_detection": False, "skip_unidentified": False, "class_filter": None}
+                                  "skip_no_detection": False, "skip_unidentified": False, "detection_class": None}
 
     kind, title, text, kwargs = toasts[-1]
     assert (kind, title, text) == ("success", "Detectorist", "Finished exporting images.")
@@ -700,7 +700,7 @@ def test_exports_respect_the_class_filter(qtbot, window, folder, monkeypatch, de
     # Without the filter the higher scoring fish would name both images
     output = folder / "processed"
     assert sorted(path.name for path in output.glob("*.png")) == ["Crab_a_crop.png", "no-detection_b.png"]
-    assert json.loads((output / SETTINGS_JSON_NAME).read_text())["settings"]["export"]["class_filter"] == "Crab"
+    assert json.loads((output / SETTINGS_JSON_NAME).read_text())["settings"]["export"]["detection_class"] == "Crab"
 
 
 def test_the_class_filter_is_restored_in_a_new_window(make_window, settings):
@@ -710,12 +710,12 @@ def test_the_class_filter_is_restored_in_a_new_window(make_window, settings):
 
     second = make_window()
 
-    assert settings.export_class_filter == "Crab"
+    assert settings.export_detection_class == "Crab"
     assert second.ui.class_filter_combo_box.currentText() == "Crab"
 
 
 def test_a_saved_class_filter_the_model_does_not_detect_shows_all_classes(make_window, settings):
-    settings.export_class_filter = "Bee"
+    settings.export_detection_class = "Bee"
 
     window = make_window()
 
@@ -723,13 +723,13 @@ def test_a_saved_class_filter_the_model_does_not_detect_shows_all_classes(make_w
 
 
 def test_reset_settings_forgets_a_class_filter_the_model_does_not_detect(make_window, settings, monkeypatch):
-    settings.export_class_filter = "Bee"
+    settings.export_detection_class = "Bee"
     window = make_window()
     monkeypatch.setattr(QMessageBox, "question", lambda *args, **kwargs: QMessageBox.StandardButton.Yes)
 
     window.ui.reset_settings_action.trigger()
 
-    assert settings.export_class_filter is None
+    assert settings.export_detection_class is None
 
 
 def test_the_class_filter_returns_with_a_model_that_detects_it(qtbot, bee_model, make_window):
@@ -746,7 +746,7 @@ def test_the_class_filter_returns_with_a_model_that_detects_it(qtbot, bee_model,
 
 def test_import_settings_selects_the_class_filter(window, qtbot, tmp_path, monkeypatch):
     source = tmp_path / "import.json"
-    source.write_text(json.dumps({"settings": {"export": {"class_filter": "Crab"}}}))
+    source.write_text(json.dumps({"settings": {"export": {"detection_class": "Crab"}}}))
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args, **kwargs: (str(source), ""))
 
     window.ui.import_settings_action.trigger()
@@ -858,7 +858,7 @@ def test_closing_persists_the_controls_and_a_new_window_restores_them(make_windo
     assert settings.detection_min_confidence_percent == 42
     assert settings.crop_padding_percent == 7
     assert settings.crop_aspect_ratio == "4:3"
-    assert settings.crop_mode == "most_centered"
+    assert settings.crop_mode == "most-centered"
     assert settings.image_correct_exposure is False
     assert settings.detection_model == MODEL_FILENAME
     assert settings.newest_version == __version__
@@ -981,7 +981,7 @@ def test_export_settings_writes_the_portable_groups(window, tmp_path, monkeypatc
 def test_import_settings_applies_them_to_the_controls(window, tmp_path, monkeypatch):
     source = tmp_path / "import.json"
     source.write_text(json.dumps({"settings": {"model": {"detection_min_confidence_percent": 33},
-                                               "crop": {"padding_percent": 12, "mode": "most_centered", "aspect_ratio": "1:1"}}}))
+                                               "crop": {"padding_percent": 12, "mode": "most-centered", "aspect_ratio": "1:1"}}}))
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args, **kwargs: (str(source), ""))
 
     window.ui.import_settings_action.trigger()
@@ -1087,7 +1087,7 @@ def test_reset_settings_restores_the_default_aspect_ratio(window, monkeypatch):
 
     window.ui.reset_settings_action.trigger()
 
-    assert window.ui.crop_ratio_combo_box.currentData() == "source_image"
+    assert window.ui.crop_ratio_combo_box.currentData() == "source-image"
 
 
 def recent_menu_texts(window) -> list[str]:
@@ -1919,9 +1919,9 @@ def test_the_settings_file_of_an_export_names_only_what_it_used(qtbot, species_m
 
     exported = json.loads((folder / "processed" / SETTINGS_JSON_NAME).read_text())["settings"]
     assert exported["model"]["classification_model"] is None
-    assert exported["export"]["class_filter"] is None
+    assert exported["export"]["detection_class"] is None
     # Both are still the choice for a model they apply to
-    assert (settings.classification_model, settings.export_class_filter) == (species_model, "Fish")
+    assert (settings.classification_model, settings.export_detection_class) == (species_model, "Fish")
 
 
 def test_closing_the_window_during_an_export_cancels_it_quietly(qtbot, window, folder, monkeypatch, detector_factory, toasts):

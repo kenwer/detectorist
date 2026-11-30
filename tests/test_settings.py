@@ -35,13 +35,13 @@ def test_values_keep_their_type_across_a_reopen(settings, settings_file):
     settings.classification_model = "fish-species.onnx.gz"
     settings.classification_min_confidence_percent = 35
     settings.image_correct_exposure = False
-    settings.crop_mode = "most_centered"
+    settings.crop_mode = "most-centered"
     settings.crop_aspect_ratio = "3:2"
     settings.crop_padding_percent = 0
     settings.export_crop_images = False
     settings.export_prefix_class = True
     settings.export_prefix_taxa = False
-    settings.export_class_filter = "Fish"
+    settings.export_detection_class = "Fish"
     settings.window_geometry = QByteArray(b"\x01\x02")
 
     reopened = reopen(settings_file)
@@ -51,13 +51,13 @@ def test_values_keep_their_type_across_a_reopen(settings, settings_file):
     assert reopened.classification_model == "fish-species.onnx.gz"
     assert reopened.classification_min_confidence_percent == 35
     assert reopened.image_correct_exposure is False
-    assert reopened.crop_mode == "most_centered"
+    assert reopened.crop_mode == "most-centered"
     assert reopened.crop_aspect_ratio == "3:2"
     assert reopened.crop_padding_percent == 0
     assert reopened.export_crop_images is False
     assert reopened.export_prefix_class is True
     assert reopened.export_prefix_taxa is False
-    assert reopened.export_class_filter == "Fish"
+    assert reopened.export_detection_class == "Fish"
     assert reopened.window_geometry == QByteArray(b"\x01\x02")
 
 
@@ -77,7 +77,7 @@ def test_settings_are_stored_under_their_group_and_key(settings, settings_file):
 
 
 @pytest.mark.parametrize(("name", "value"), [("classification_model", "something"),
-                                           ("export_class_filter", "something"), ("detection_model", "fish.onnx")])
+                                           ("export_detection_class", "something"), ("detection_model", "fish.onnx")])
 def test_none_is_stored_and_read_back_as_none(settings, settings_file, name, value):
     setattr(settings, name, value)
     setattr(settings, name, None)
@@ -179,7 +179,7 @@ def test_reset_clears_the_portable_settings_but_keeps_recent_and_layout(settings
     settings.classification_min_confidence_percent = 35
     settings.image_correct_exposure = False
     settings.crop_padding_percent = 10
-    settings.export_class_filter = "Fish"
+    settings.export_detection_class = "Fish"
     settings.add_recent_folder("/photos/a")
     settings.window_geometry = QByteArray(b"\x01")
 
@@ -189,7 +189,7 @@ def test_reset_clears_the_portable_settings_but_keeps_recent_and_layout(settings
     assert settings.classification_min_confidence_percent == 70
     assert settings.image_correct_exposure is True
     assert settings.crop_padding_percent == 15
-    assert settings.export_class_filter is None
+    assert settings.export_detection_class is None
     assert settings.recent_folders == ["/photos/a"]
     assert settings.window_geometry == QByteArray(b"\x01")
 
@@ -200,13 +200,13 @@ def test_export_writes_every_portable_setting_with_its_json_type(settings, tmp_p
     settings.classification_model = None
     settings.classification_min_confidence_percent = 61
     settings.image_correct_exposure = True
-    settings.crop_mode = "best_classification"
-    settings.crop_aspect_ratio = "detection_frame"
+    settings.crop_mode = "best-classification"
+    settings.crop_aspect_ratio = "detection-frame"
     settings.crop_padding_percent = 15
     settings.export_crop_images = True
     settings.export_prefix_class = False
     settings.export_prefix_taxa = True
-    settings.export_class_filter = "Fish"
+    settings.export_detection_class = "Fish"
     settings.add_recent_folder("/photos/a")
     export_path = tmp_path / "exported.json"
 
@@ -219,9 +219,9 @@ def test_export_writes_every_portable_setting_with_its_json_type(settings, tmp_p
                       "classification_model": None, "classification_min_confidence_percent": 61,
                       "classification_species_lists": None},
             "image": {"correct_exposure": True},
-            "crop": {"mode": "best_classification", "aspect_ratio": "detection_frame", "padding_percent": 15},
+            "crop": {"mode": "best-classification", "aspect_ratio": "detection-frame", "padding_percent": 15},
             "export": {"crop_images": True, "prefix_class": False, "prefix_taxa": True,
-                       "skip_no_detection": False, "skip_unidentified": False, "class_filter": "Fish"},
+                       "skip_no_detection": False, "skip_unidentified": False, "detection_class": "Fish"},
         },
     }
 
@@ -232,15 +232,15 @@ def test_export_writes_unset_settings_as_their_default_or_null(settings, tmp_pat
     settings.export_to_file(export_path)
 
     exported = json.loads(export_path.read_text())["settings"]
-    assert exported["crop"] == {"mode": "each_object", "aspect_ratio": "source_image", "padding_percent": 15}
+    assert exported["crop"] == {"mode": "each-object", "aspect_ratio": "source-image", "padding_percent": 15}
     assert exported["model"]["detection_model"] is None
 
 
 def test_export_then_import_restores_typed_values(settings, tmp_path):
     settings.detection_min_confidence_percent = 60
-    settings.crop_mode = "most_centered"
+    settings.crop_mode = "most-centered"
     settings.image_correct_exposure = False
-    settings.export_class_filter = "Fish"
+    settings.export_detection_class = "Fish"
     export_path = tmp_path / "exported.json"
     settings.export_to_file(export_path)
 
@@ -248,19 +248,19 @@ def test_export_then_import_restores_typed_values(settings, tmp_path):
     other.import_from_file(export_path)
 
     assert other.detection_min_confidence_percent == 60
-    assert other.crop_mode == "most_centered"
+    assert other.crop_mode == "most-centered"
     assert other.image_correct_exposure is False
-    assert other.export_class_filter == "Fish"
+    assert other.export_detection_class == "Fish"
 
 
 def test_importing_null_unsets_a_setting(settings, tmp_path):
-    settings.export_class_filter = "Fish"
+    settings.export_detection_class = "Fish"
     import_path = tmp_path / "import.json"
-    import_path.write_text(json.dumps({"settings": {"export": {"class_filter": None}}}))
+    import_path.write_text(json.dumps({"settings": {"export": {"detection_class": None}}}))
 
     settings.import_from_file(import_path)
 
-    assert settings.export_class_filter is None
+    assert settings.export_detection_class is None
 
 
 def test_import_ignores_unknown_groups_and_keys(settings, settings_file, tmp_path):

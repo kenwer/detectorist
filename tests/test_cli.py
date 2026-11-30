@@ -46,12 +46,12 @@ def test_export_takes_paths_and_output():
     ["-o", "out"],  # no paths
     ["photos", "-o", "out", "--min-detection-conf", "0"],
     ["photos", "-o", "out", "--min-taxon-conf", "101"],
-    ["photos", "-o", "out", "--padding", "51"],
-    ["photos", "-o", "out", "--padding", "ten"],
-    ["photos", "-o", "out", "--aspect", "7:5"],
+    ["photos", "-o", "out", "--crop-padding", "51"],
+    ["photos", "-o", "out", "--crop-padding", "ten"],
+    ["photos", "-o", "out", "--crop-aspect", "7:5"],
     ["photos", "-o", "out", "--crop-mode", "union"],
     ["photos", "-o", "out", "--crop", "--whole-images"],
-    ["photos", "-o", "out", "--class", "Fish", "--all-classes"],
+    ["photos", "-o", "out", "--detection-class", "Fish", "--all-classes"],
     ["photos", "-o", "out", "--species-list", "list.txt", "--no-species-list"],
 ])
 def test_bad_export_usage_exits_with_the_error_status(argv, capsys):
@@ -64,14 +64,14 @@ def test_bad_export_usage_exits_with_the_error_status(argv, capsys):
 
 def test_export_options_become_setting_overrides():
     args = parse_export_args([
-        "photos", "-o", "out", "--min-detection-conf", "40", "--min-taxon-conf", "55", "--crop-mode", "most_centered",
-        "--aspect", "3:2", "--padding", "0", "--no-exposure-correction", "--whole-images", "--prefix-class",
-        "--no-prefix-taxa", "--skip-no-detection", "--no-skip-unidentified", "--class", "Fish"])
+        "photos", "-o", "out", "--min-detection-conf", "40", "--min-taxon-conf", "55", "--crop-mode", "most-centered",
+        "--crop-aspect", "3:2", "--crop-padding", "0", "--no-exposure-correction", "--whole-images", "--prefix-class",
+        "--no-prefix-taxa", "--skip-no-detection", "--no-skip-unidentified", "--detection-class", "Fish"])
 
     assert args.overrides == {
         Settings.detection_min_confidence_percent: 40,
         Settings.classification_min_confidence_percent: 55,
-        Settings.crop_mode: "most_centered",
+        Settings.crop_mode: "most-centered",
         Settings.crop_aspect_ratio: "3:2",
         Settings.crop_padding_percent: 0,
         Settings.image_correct_exposure: False,
@@ -80,7 +80,7 @@ def test_export_options_become_setting_overrides():
         Settings.export_prefix_taxa: False,
         Settings.export_skip_no_detection: True,
         Settings.export_skip_unidentified: False,
-        Settings.export_class_filter: "Fish",
+        Settings.export_detection_class: "Fish",
     }
 
 
@@ -89,5 +89,5 @@ def test_options_left_out_set_nothing():
 
 
 def test_all_classes_clears_the_class_filter():
-    assert parse_export_args(["p", "-o", "o", "--all-classes"]).overrides == {Settings.export_class_filter: None}
+    assert parse_export_args(["p", "-o", "o", "--all-classes"]).overrides == {Settings.export_detection_class: None}
 

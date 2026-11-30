@@ -386,7 +386,7 @@ class DetectoristApp(QMainWindow):
 
         # Like the classifier, the Show filter is selected once a model that detects its class has loaded.
         # After Import Settings the loaded model may stay, and its classes are listed already.
-        self._preferred_class_filter = self.settings.export_class_filter
+        self._preferred_class_filter = self.settings.export_detection_class
         if self.ui.class_filter_combo_box.count():
             self._select_preferred_class_filter()
             self._display_filtered_results()
@@ -445,7 +445,7 @@ class DetectoristApp(QMainWindow):
         self.settings.image_correct_exposure = self.ui.cb_comp_cam_exposure.isChecked()
 
         # Show filter
-        self.settings.export_class_filter = self._preferred_class_filter
+        self.settings.export_detection_class = self._preferred_class_filter
 
     def _clear_results(self):
         """Empties the results table and its summary, while no detection result is shown."""
@@ -1271,7 +1271,7 @@ class DetectoristApp(QMainWindow):
             self._save_settings()
             self.settings.export_to_file(Path(export.output_dir) / SETTINGS_JSON_NAME, {
                 Settings.classification_model: export.classifier_filename,
-                Settings.export_class_filter: self._selected_class_filter(),
+                Settings.export_detection_class: self._selected_class_filter(),
             })
         except Exception as e:
             logger.exception("Export failed")

@@ -41,7 +41,7 @@ def test_sorting_by_a_score_orders_by_the_score_rather_than_its_shown_text(qtbot
     species_score_column = HEADER_LABELS.index("List fit") - 1
 
     table.sortByColumn(species_score_column, Qt.SortOrder.DescendingOrder)
-    settings = CropSettings(mode=CropMode.BEST_CLASSIFICATION, padding=0.0, aspect="detection_frame", taxon_confidence=0.5)
+    settings = CropSettings(mode=CropMode.BEST_CLASSIFICATION, padding=0.0, aspect="detection-frame", taxon_confidence=0.5)
     [crop] = plan_crops(detections, 100, 100, settings, taxonomy_by_box)
     assert crop == best_classified.box
     assert present(table.topLevelItem(0)).data(0, BOX_ROLE) == best_classified.box

@@ -111,7 +111,7 @@ def test_source_image_aspect_is_resolved_per_image(tmp_path, run_export):
     box = [Detection((10, 10, 20, 20), 0.9, "Fish")]
     detector = FakeDetector({"landscape.png": box, "portrait.png": box})
     output_dir = str(tmp_path / "out")
-    settings = CropSettings(mode=CropMode.MOST_CONFIDENT_DETECTION, padding=0.0, aspect="source_image")
+    settings = CropSettings(mode=CropMode.MOST_CONFIDENT_DETECTION, padding=0.0, aspect="source-image")
 
     run_export(landscape + portrait, detector, detection_confidence=0.5,
               output_dir=output_dir, options=ExportOptions(settings),
@@ -455,7 +455,7 @@ def test_best_classification_crop_follows_the_classifier(tmp_path, run_export):
         species.box: Taxonomy(RankedName("Pomacentridae", 0.90), RankedName("Amphiprion", 0.70), RankedName("Amphiprion_clarkii", 0.55)),
     })
     paths = make_images(tmp_path, ["a.png"])
-    settings = CropSettings(mode=CropMode.BEST_CLASSIFICATION, padding=0.0, aspect="detection_frame", taxon_confidence=0.5)
+    settings = CropSettings(mode=CropMode.BEST_CLASSIFICATION, padding=0.0, aspect="detection-frame", taxon_confidence=0.5)
 
     run_export(paths, FakeDetector({"a.png": [genus_only, species]}), detection_confidence=0.5,
               output_dir=str(tmp_path / "out"),
@@ -468,7 +468,7 @@ def test_best_classification_crop_follows_the_classifier(tmp_path, run_export):
 def test_best_classification_crop_falls_back_to_the_detection_when_the_classifier_fails(tmp_path, run_export):
     paths = make_images(tmp_path, ["a.png"])
     detections = [Detection((5, 5, 10, 10), 0.9, "Fish"), Detection((30, 10, 20, 16), 0.7, "Fish")]
-    settings = CropSettings(mode=CropMode.BEST_CLASSIFICATION, padding=0.0, aspect="detection_frame", taxon_confidence=0.5)
+    settings = CropSettings(mode=CropMode.BEST_CLASSIFICATION, padding=0.0, aspect="detection-frame", taxon_confidence=0.5)
 
     run_export(paths, FakeDetector({"a.png": detections}), detection_confidence=0.5,
               output_dir=str(tmp_path / "out"),

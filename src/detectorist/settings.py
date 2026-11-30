@@ -156,7 +156,7 @@ class Settings:
                                  default=DEFAULT_CROP_MODE.value,
                                  validate=lambda value: CropMode.from_setting(value) is not None)
     crop_aspect_ratio = DefaultedSetting(GROUP_CROP, str,
-                                         "The crop aspect ratio, such as \"3:2\", \"source_image\" or \"detection_frame\".",
+                                         "The crop aspect ratio, such as \"3:2\", \"source-image\" or \"detection-frame\".",
                                          default=aspect_ratio_setting(DEFAULT_ASPECT),
                                          validate=lambda value: value in ASPECT_BY_SETTING)
     crop_padding_percent = DefaultedSetting(GROUP_CROP, int,
@@ -182,7 +182,7 @@ class Settings:
                                                 "Whether Export also leaves out detections not identified to family, "
                                                 "as last chosen in the Export dialog. Kept while no classifier is selected.",
                                                 default=ExportOptions.skip_unidentified)
-    export_class_filter = Setting(GROUP_EXPORT, str,
+    export_detection_class = Setting(GROUP_EXPORT, str,
                                   "The class chosen in Show, whose detections alone are exported, or None for all classes.")
 
     def __init__(self, qsettings: QSettings | None = None):

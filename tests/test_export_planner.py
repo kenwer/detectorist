@@ -72,13 +72,13 @@ def test_source_image_aspect_follows_each_image():
     # The same box and settings yield a landscape crop in a landscape image
     # and a portrait crop in a portrait image
     box = [Detection((100, 100, 40, 40), 0.5, "c")]
-    assert plan(box, CropMode.MOST_CONFIDENT_DETECTION, 0.0, "source_image", height=400, width=600) == [(90, 100, 60, 40)]
-    assert plan(box, CropMode.MOST_CONFIDENT_DETECTION, 0.0, "source_image", height=600, width=400) == [(100, 90, 40, 60)]
+    assert plan(box, CropMode.MOST_CONFIDENT_DETECTION, 0.0, "source-image", height=400, width=600) == [(90, 100, 60, 40)]
+    assert plan(box, CropMode.MOST_CONFIDENT_DETECTION, 0.0, "source-image", height=600, width=400) == [(100, 90, 40, 60)]
 
 
 @pytest.mark.parametrize("box", [(50, 50, 0, 0), (50, 50, 20, 0), (50, 50, 0, 20)])
 def test_zero_area_detection_yields_no_crop(box):
-    assert plan([Detection(box, 0.5, "c")], CropMode.MOST_CONFIDENT_DETECTION, 0.0, "detection_frame") == []
+    assert plan([Detection(box, 0.5, "c")], CropMode.MOST_CONFIDENT_DETECTION, 0.0, "detection-frame") == []
 
 
 def test_zero_area_detection_is_ignored_next_to_usable_ones():
@@ -92,7 +92,7 @@ def taxonomy(family, genus, species):
 
 
 def plan_best(detections, taxonomy_by_box, threshold=0.5):
-    settings = CropSettings(mode=CropMode.BEST_CLASSIFICATION, padding=0.0, aspect="detection_frame", taxon_confidence=threshold)
+    settings = CropSettings(mode=CropMode.BEST_CLASSIFICATION, padding=0.0, aspect="detection-frame", taxon_confidence=threshold)
     return plan_crops(detections, HEIGHT, WIDTH, settings, taxonomy_by_box)
 
 
@@ -133,10 +133,10 @@ class TestBestClassification:
 
 class TestCropModeFromSetting:
     def test_parses_current_names(self):
-        assert CropMode.from_setting("most_confident") is CropMode.MOST_CONFIDENT_DETECTION
-        assert CropMode.from_setting("most_centered") is CropMode.MOST_CENTERED
-        assert CropMode.from_setting("each_object") is CropMode.EACH_OBJECT
-        assert CropMode.from_setting("best_classification") is CropMode.BEST_CLASSIFICATION
+        assert CropMode.from_setting("most-confident") is CropMode.MOST_CONFIDENT_DETECTION
+        assert CropMode.from_setting("most-centered") is CropMode.MOST_CENTERED
+        assert CropMode.from_setting("each-object") is CropMode.EACH_OBJECT
+        assert CropMode.from_setting("best-classification") is CropMode.BEST_CLASSIFICATION
 
     @pytest.mark.parametrize("value", ["union", "largest_area", "top_confidence", "all_detected_objects"])
     def test_names_of_earlier_versions_are_no_longer_known(self, value):
@@ -152,7 +152,7 @@ CENTER = Detection((45, 45, 10, 10), 0.6, "Fish")
 
 
 def whole_image_name(detections, mode):
-    options = ExportOptions(CropSettings(mode, 0.0, "detection_frame"), crop=False)
+    options = ExportOptions(CropSettings(mode, 0.0, "detection-frame"), crop=False)
     (planned,) = options.plan("IMG.jpg", detections, 100, 100, {})
     return planned.name
 
@@ -209,7 +209,7 @@ def test_taxon_prefix_makes_names_safe_for_windows():
     assert taxon_prefix([RankedName("Fam:ily", 1.0)]) == "Fam_ily_unidentified"
 
 
-SETTINGS = CropSettings(mode=CropMode.EACH_OBJECT, padding=0.0, aspect="detection_frame", taxon_confidence=0.5)
+SETTINGS = CropSettings(mode=CropMode.EACH_OBJECT, padding=0.0, aspect="detection-frame", taxon_confidence=0.5)
 FISH = Detection((10, 10, 20, 20), 0.9, "Fish")
 OTHER = Detection((40, 10, 10, 10), 0.8, "Fish")
 TAXONOMY = {FISH.box: Taxonomy(FULL[0], FULL[1], FULL[2]),

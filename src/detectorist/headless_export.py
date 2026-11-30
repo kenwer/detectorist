@@ -150,7 +150,7 @@ class _HeadlessExport:
         detector_file = self._choose_detector(settings)
         classifier_file = self._choose_classifier(settings)
         class_names = self._load_detector(detector_file)
-        if (class_filter := settings.export_class_filter) is not None and class_filter not in class_names:
+        if (class_filter := settings.export_detection_class) is not None and class_filter not in class_names:
             raise ExportError(f"The detection model has no class {class_filter!r}. "
                               f"Its classes: {', '.join(class_names)}.")
         patterns: list[str] = []
@@ -175,16 +175,16 @@ class _HeadlessExport:
 
     def _choose_detector(self, settings: Settings) -> str:
         installed = list_model_files(self._models_dir)
-        name = self._args.model if self._args.model is not None else settings.detection_model
+        name = self._args.detection_model if self._args.detection_model is not None else settings.detection_model
         if name is not None:
             return self._resolve(name, installed, "detection model")
         if len(installed) == 1:
             return installed[0]
         listed = installed_list(installed, self._downloader.filename_to_name, "detection model")
-        raise ExportError(f"Choose a detection model with --model. {listed}" if installed else listed)
+        raise ExportError(f"Choose a detection model with --detection-model. {listed}" if installed else listed)
 
     def _choose_classifier(self, settings: Settings) -> str | None:
-        name = self._args.classifier if self._args.classifier is not None else settings.classification_model
+        name = self._args.classification_model if self._args.classification_model is not None else settings.classification_model
         if name is None or name.casefold() == NO_CLASSIFIER:
             return None
         return self._resolve(name, list_model_files(self._downloader.classifiers_dir), "classifier")
@@ -290,7 +290,7 @@ class _HeadlessExport:
 
         self._pipeline.export_progress.connect(progress)
         detection_filter = DetectionFilter(settings.detection_min_confidence_percent / 100.0,
-                                           settings.export_class_filter)
+                                           settings.export_detection_class)
         self._pipeline.start_export(images, detection_filter, writer)
         # Ctrl+C cancels the export, which reports what it wrote as a cancelled result
         (outcome,) = self._wait(self._pipeline.export_finished, self._pipeline.export_failed)

@@ -19,12 +19,12 @@ if TYPE_CHECKING:
     # Settings imports this module for its defaults
     from .settings import Settings
 
-type Aspect = tuple[int, int] | Literal["detection_frame", "source_image"]
+type Aspect = tuple[int, int] | Literal["detection-frame", "source-image"]
 
 # The crop aspect ratios offered, in the order the crop panel lists them. Settings save the ratio, see aspect_ratio_setting().
 ASPECT_RATIOS: list[tuple[str, Aspect]] = [
-    ("Same as source image", "source_image"),
-    ("Same as detection frame", "detection_frame"),
+    ("Same as source image", "source-image"),
+    ("Same as detection frame", "detection-frame"),
     ("3:2 (landscape)", (3, 2)),
     ("4:3 (landscape)", (4, 3)),
     ("5:4 (landscape)", (5, 4)),
@@ -59,14 +59,14 @@ _PLACEHOLDERS: dict[PrefixPart, str] = {"class": "<Class>", "taxa": "<Family>_<G
 
 
 class CropMode(SettingEnum):
-    MOST_CONFIDENT_DETECTION = "most_confident"  # box of the detection with the highest detection score
-    MOST_CENTERED = "most_centered"    # box of the detection closest to the image center
-    EACH_OBJECT = "each_object"  # one crop per detection
-    BEST_CLASSIFICATION = "best_classification"  # box of the detection named to the deepest rank (see _classification_quality)
+    MOST_CONFIDENT_DETECTION = "most-confident"  # box of the detection with the highest detection score
+    MOST_CENTERED = "most-centered"    # box of the detection closest to the image center
+    EACH_OBJECT = "each-object"  # one crop per detection
+    BEST_CLASSIFICATION = "best-classification"  # box of the detection named to the deepest rank (see _classification_quality)
 
 
 DEFAULT_CROP_MODE = CropMode.EACH_OBJECT
-DEFAULT_ASPECT: Aspect = "source_image"
+DEFAULT_ASPECT: Aspect = "source-image"
 
 
 @dataclass(frozen=True)
@@ -279,7 +279,7 @@ def _frame(box: Box, image_height: int, image_width: int, padding: float, aspect
     x, y, w, h = box
     padding_x, padding_y = int(w * padding), int(h * padding)
 
-    if aspect_ratio == "source_image":
+    if aspect_ratio == "source-image":
         ratio_w, ratio_h = image_width, image_height
     elif isinstance(aspect_ratio, str):
         ratio_w, ratio_h = w, h

@@ -99,11 +99,11 @@ def test_a_broken_image_fails_alone(export, photos, tmp_path):
 
 
 def test_a_model_is_found_by_its_manifest_name(export, photos, tmp_path):
-    assert export(str(photos), "-o", str(tmp_path / "out"), "--model", "tiny detect")[0] == ExitStatus.OK
+    assert export(str(photos), "-o", str(tmp_path / "out"), "--detection-model", "tiny detect")[0] == ExitStatus.OK
 
 
 def test_an_unknown_model_lists_the_installed_ones(export, photos, tmp_path):
-    status, printed = export(str(photos), "-o", str(tmp_path / "out"), "--model", "shark")
+    status, printed = export(str(photos), "-o", str(tmp_path / "out"), "--detection-model", "shark")
 
     assert status == ExitStatus.ERROR
     assert "No detection model named 'shark' is installed. Installed detection models: Tiny Detect (tiny-detect.onnx)." in printed
@@ -116,7 +116,7 @@ def test_several_installed_models_need_a_choice(export, photos, tmp_path, models
     status, printed = export(str(photos), "-o", str(tmp_path / "out"))
 
     assert status == ExitStatus.ERROR
-    assert "Choose a detection model with --model." in printed
+    assert "Choose a detection model with --detection-model." in printed
 
 
 def test_a_model_that_fails_to_load_is_an_error(export, photos, tmp_path, detector_factory):
@@ -129,7 +129,7 @@ def test_a_model_that_fails_to_load_is_an_error(export, photos, tmp_path, detect
 
 
 def test_a_class_the_model_lacks_is_an_error(export, photos, tmp_path):
-    status, printed = export(str(photos), "-o", str(tmp_path / "out"), "--class", "Shark")
+    status, printed = export(str(photos), "-o", str(tmp_path / "out"), "--detection-class", "Shark")
 
     assert status == ExitStatus.ERROR
     assert "The detection model has no class 'Shark'. Its classes: Crab, Fish." in printed
@@ -138,7 +138,7 @@ def test_a_class_the_model_lacks_is_an_error(export, photos, tmp_path):
 def test_the_class_filter_limits_the_export(export, photos, tmp_path):
     out = tmp_path / "out"
 
-    export(str(photos), "-o", str(out), "--class", "Crab")
+    export(str(photos), "-o", str(out), "--detection-class", "Crab")
 
     assert "Crab_c_crop.png" in os.listdir(out)
     assert not any(name.startswith("Fish") for name in os.listdir(out))
@@ -178,7 +178,7 @@ def test_no_images_is_an_error(export, tmp_path, make_path):
 def test_the_classifier_names_the_exported_detections(export, photos, tmp_path, species_model):
     out = tmp_path / "out"
 
-    status, _ = export(str(photos), "-o", str(out), "--classifier", "Tiny Species", "--min-taxon-conf", "1")
+    status, _ = export(str(photos), "-o", str(out), "--classification-model", "Tiny Species", "--min-taxon-conf", "1")
 
     assert status == ExitStatus.OK
     assert len(csv_lines(out, CLASSIFICATION_CSV_NAME)) == 4  # header and one row per detection
@@ -189,9 +189,9 @@ def test_the_classifier_names_the_exported_detections(export, photos, tmp_path, 
 
 def test_no_classifier_overrides_the_settings_file(export, photos, tmp_path, species_model):
     first, second = tmp_path / "first", tmp_path / "second"
-    export(str(photos), "-o", str(first), "--classifier", species_model)
+    export(str(photos), "-o", str(first), "--classification-model", species_model)
 
-    export(str(photos), "-o", str(second), "--settings", str(first / SETTINGS_JSON_NAME), "--classifier", "none")
+    export(str(photos), "-o", str(second), "--settings", str(first / SETTINGS_JSON_NAME), "--classification-model", "none")
 
     assert not (second / CLASSIFICATION_CSV_NAME).exists()
 
@@ -201,7 +201,7 @@ def test_the_species_list_restricts_the_classifier(export, photos, tmp_path, spe
     species_list.write_text("Amphiprion ocellaris\nChromis viridis\nNemo notfound\n")
     out = tmp_path / "out"
 
-    status, printed = export(str(photos), "-o", str(out), "--classifier", species_model,
+    status, printed = export(str(photos), "-o", str(out), "--classification-model", species_model,
                              "--species-list", str(species_list))
 
     assert status == ExitStatus.OK
@@ -229,8 +229,8 @@ def test_resolve_keeps_the_defaults(settings):
 
     assert settings.detection_min_confidence_percent == 75
     assert settings.classification_min_confidence_percent == 70
-    assert settings.crop_mode == "each_object"
-    assert settings.crop_aspect_ratio == "source_image"
+    assert settings.crop_mode == "each-object"
+    assert settings.crop_aspect_ratio == "source-image"
     assert settings.crop_padding_percent == 15
     assert settings.image_correct_exposure is True
     assert settings.export_crop_images is True
@@ -243,7 +243,7 @@ def test_options_override_the_settings_file(settings, tmp_path):
         "crop": {"padding_percent": 5},
     }}))
 
-    resolve_settings(parse_export_args(["p", "-o", "o", "--settings", str(path), "--padding", "20"]), settings)
+    resolve_settings(parse_export_args(["p", "-o", "o", "--settings", str(path), "--crop-padding", "20"]), settings)
 
     assert settings.detection_min_confidence_percent == 30
     assert settings.classification_min_confidence_percent == 60
