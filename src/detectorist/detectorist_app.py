@@ -39,8 +39,16 @@ from .detector import Detector
 from .enum_button_group import EnumButtonGroup
 from .export_dialog import ExportDialog, PreviewImage
 from .export_files import CLASSIFICATION_CSV_NAME, DETECTIONS_CSV_NAME, SETTINGS_JSON_NAME
-from .export_planner import ASPECT_RATIOS, CropMode, CropSettings, ExportOptions, aspect_ratio_setting, plan_crops
-from .export_run import DetectionFilter, ExportResult, ExportWriter
+from .export_planner import (
+    ASPECT_RATIOS,
+    CropMode,
+    CropSettings,
+    DetectionFilter,
+    ExportOptions,
+    aspect_ratio_setting,
+    plan_crops,
+)
+from .export_run import ExportResult, ExportWriter
 from .image_list_model import ImageListModel
 from .image_object import (
     ImageObject,
@@ -402,7 +410,7 @@ class DetectoristApp(QMainWindow):
         self.ui.detection_confidence_slider.setValue(self.settings.detection_min_confidence_percent)
         self.ui.taxon_confidence_slider.setValue(self.settings.classification_min_confidence_percent)
 
-        crop_settings = CropSettings.from_settings(self.settings)
+        crop_settings = self.settings.crop_settings()
         self._crop_modes.set_value(crop_settings.mode)
         combo = self.ui.crop_ratio_combo_box
         combo.setCurrentIndex(combo.findData(aspect_ratio_setting(crop_settings.aspect)))
@@ -433,7 +441,7 @@ class DetectoristApp(QMainWindow):
 
         # Crop mode
         if (crop_mode := self._crop_modes.value()) is not None:
-            self.settings.crop_mode = crop_mode.value
+            self.settings.crop_mode = crop_mode
 
         # Aspect ratio
         self.settings.crop_aspect_ratio = self.ui.crop_ratio_combo_box.currentData()
@@ -1373,7 +1381,7 @@ class DetectoristApp(QMainWindow):
         if not all_images or crop_settings is None:
             return
         classifier_filename = self.ui.classifier_combo_box.currentData()
-        options = ExportOptions.from_settings(self.settings, crop_settings, has_classifier=bool(classifier_filename))
+        options = self.settings.export_options(crop_settings, has_classifier=bool(classifier_filename))
 
         # Only the shown image has its detections at hand
         image = self.ui.image_view.image

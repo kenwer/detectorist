@@ -263,11 +263,11 @@ def test_importing_null_unsets_a_setting(settings, tmp_path):
     assert settings.export_detection_class is None
 
 
-def test_import_ignores_unknown_groups_and_keys(settings, settings_file, tmp_path):
+def test_import_ignores_other_groups(settings, settings_file, tmp_path):
     import_path = tmp_path / "import.json"
     import_path.write_text(json.dumps({
         "settings": {
-            "model": {"detection_min_confidence_percent": 33, "colour": "red"},
+            "model": {"detection_min_confidence_percent": 33},
             "recent": {"folders": ["/somewhere/else"]},
             "ui": {"window_geometry": "abc"},
         }
@@ -277,6 +277,20 @@ def test_import_ignores_unknown_groups_and_keys(settings, settings_file, tmp_pat
 
     assert settings.detection_min_confidence_percent == 33
     assert stored_keys(settings_file) == {"model/detection_min_confidence_percent"}
+
+
+@pytest.mark.parametrize(("export", "problem"), [
+    ({"colour": "red"}, "has no setting export.colour"),
+])
+def test_import_names_what_this_version_does_not_know(settings, tmp_path, export, problem):
+    settings.export_crop_images = False
+    import_path = tmp_path / "import.json"
+    import_path.write_text(json.dumps({"settings": {"export": {"crop_images": True, **export}}}))
+
+    with pytest.raises(ValueError, match=problem):
+        settings.import_from_file(import_path)
+
+    assert settings.export_crop_images is False
 
 
 def test_import_of_a_file_without_settings_changes_nothing(settings, tmp_path):
@@ -314,6 +328,19 @@ def test_import_of_json_that_is_not_a_settings_file_is_rejected(settings, tmp_pa
 
     assert settings.detection_min_confidence_percent == 60
     assert settings.crop_padding_percent == 10
+
+
+@pytest.mark.parametrize(("group", "key", "value"), [
+    ("model", "detection_min_confidence_percent", 0),
+    ("model", "classification_min_confidence_percent", 101),
+    ("crop", "padding_percent", 51),
+])
+def test_import_rejects_a_percentage_out_of_range(settings, tmp_path, group, key, value):
+    import_path = tmp_path / "import.json"
+    import_path.write_text(json.dumps({"settings": {group: {key: value}}}))
+
+    with pytest.raises(ValueError, match=f"does not accept the value of {group}.{key}"):
+        settings.import_from_file(import_path)
 
 
 def test_species_lists_survive_a_reopen_and_an_export_and_import(settings, settings_file, tmp_path):

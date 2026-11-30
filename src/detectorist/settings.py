@@ -1,7 +1,8 @@
-# Not strict: the Setting descriptor reads through Settings._read, and the stored species lists are checked as untyped JSON
+# Not strict: the Setting descriptor reads through Settings.get, and the stored species lists are checked as untyped JSON
 # pyright: standard
 import json
 from collections.abc import Callable
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, Self, overload
 
@@ -16,6 +17,8 @@ from .export_planner import (
     DEFAULT_ASPECT,
     DEFAULT_CROP_MODE,
     CropMode,
+    CropSettings,
+    DetectionFilter,
     ExportOptions,
     aspect_ratio_setting,
 )
@@ -29,13 +32,14 @@ class Setting[T]:
     A value that validate rejects reads as the default and is not imported.
     """
 
-    def __init__(self, group: str, value_type: type[T], doc: str, key: str = "", default: T | None = None,
+    default: T | None = None
+
+    def __init__(self, group: str, value_type: type[T], doc: str, key: str = "",
                  validate: Callable[[T], bool] | None = None):
         self.group = group
-        self.type = value_type
+        self.type: type[Any] = value_type  # the type it is stored as
         self.__doc__ = doc
         self.key = key
-        self.default = default
         self.validate = validate
 
     def __set_name__(self, owner: type, name: str) -> None:
@@ -46,6 +50,10 @@ class Setting[T]:
     def path(self) -> str:
         return f"{self.group}/{self.key}"
 
+    def load(self, value: Any) -> T:
+        """The value for a stored one that validate accepts."""
+        return value
+
     @overload
     def __get__(self, settings: None, owner: type | None = None) -> Self: ...
 
@@ -55,10 +63,10 @@ class Setting[T]:
     def __get__(self, settings: Settings | None, owner: type | None = None) -> Self | T | None:
         if settings is None:
             return self
-        return settings._read(self)
+        return settings.get(self)
 
     def __set__(self, settings: Settings, value: T | None) -> None:
-        settings._write(self, value)
+        settings.set(self, value)
 
 
 class DefaultedSetting[T](Setting[T]):
@@ -66,7 +74,8 @@ class DefaultedSetting[T](Setting[T]):
 
     def __init__(self, group: str, value_type: type[T], doc: str, default: T, key: str = "",
                  validate: Callable[[T], bool] | None = None):
-        super().__init__(group, value_type, doc, key, default, validate)
+        super().__init__(group, value_type, doc, key, validate)
+        self.default = default
 
     @overload
     def __get__(self, settings: None, owner: type | None = None) -> Self: ...
@@ -77,7 +86,28 @@ class DefaultedSetting[T](Setting[T]):
     def __get__(self, settings: Settings | None, owner: type | None = None) -> Self | T:
         if settings is None:
             return self
-        return settings._read(self)
+        return settings.get(self)
+
+
+class EnumSetting[E: StrEnum](DefaultedSetting[E]):
+    """A choice stored by its value and read as its enum member. An unknown value reads as the default."""
+
+    def __init__(self, group: str, enum_type: type[E], doc: str, default: E, key: str = ""):
+        super().__init__(group, enum_type, doc, default, key, validate=lambda value: value in enum_type)
+        self.type = str
+        self.enum_type = enum_type
+
+    def load(self, value: Any) -> E:
+        return self.enum_type(value)
+
+
+class PercentSetting(DefaultedSetting[int]):
+    """A whole percentage from low to high."""
+
+    def __init__(self, group: str, doc: str, default: int, low: int = 1, high: int = 100):
+        super().__init__(group, int, doc, default, validate=lambda value: low <= value <= high)
+        self.low = low
+        self.high = high
 
 
 def _are_species_lists(value: dict[str, Any]) -> bool:
@@ -131,13 +161,13 @@ class Settings:
 
     # Model settings
     detection_model = Setting(GROUP_MODEL, str, "File name of the selected detection model.")
-    detection_min_confidence_percent = DefaultedSetting(
-        GROUP_MODEL, int, "Minimum score in percent (1 to 100) a detection must reach to be kept.", default=75)
+    detection_min_confidence_percent = PercentSetting(
+        GROUP_MODEL, "Minimum score in percent a detection must reach to be kept.", default=75)
     classification_model = Setting(GROUP_MODEL, str,
                                    "File name of the selected classifier, or None when none is selected.")
-    classification_min_confidence_percent = DefaultedSetting(
-        GROUP_MODEL, int,
-        "Minimum score in percent (1 to 100) a family, genus or species must reach for its name "
+    classification_min_confidence_percent = PercentSetting(
+        GROUP_MODEL,
+        "Minimum score in percent a family, genus or species must reach for its name "
         "to be shown and written to the classification CSV.", default=70)
     classification_species_lists = Setting[dict[str, Any]](
         GROUP_MODEL, dict,
@@ -151,17 +181,14 @@ class Settings:
                                               default=True)
 
     # Crop settings
-    crop_mode = DefaultedSetting(GROUP_CROP, str,
-                                 "The CropMode value of the selected crop mode. Parse it with CropMode.from_setting().",
-                                 default=DEFAULT_CROP_MODE.value,
-                                 validate=lambda value: CropMode.from_setting(value) is not None)
+    crop_mode = EnumSetting(GROUP_CROP, CropMode, "The selected crop mode.", default=DEFAULT_CROP_MODE)
     crop_aspect_ratio = DefaultedSetting(GROUP_CROP, str,
                                          "The crop aspect ratio, such as \"3:2\", \"source-image\" or \"detection-frame\".",
                                          default=aspect_ratio_setting(DEFAULT_ASPECT),
                                          validate=lambda value: value in ASPECT_BY_SETTING)
-    crop_padding_percent = DefaultedSetting(GROUP_CROP, int,
-                                            "Padding added around a crop, in percent of the detection's width and height.",
-                                            default=15)
+    crop_padding_percent = PercentSetting(GROUP_CROP,
+                                          "Padding added around a crop, in percent of the detection's width and height.",
+                                          default=15, low=0, high=50)
 
     # Export settings
     export_crop_images = DefaultedSetting(GROUP_EXPORT, bool,
@@ -216,7 +243,14 @@ class Settings:
             if key.split("/")[0] in groups and key not in known:
                 self._settings.remove(key)
 
-    def _read(self, setting: Setting[Any]) -> Any:
+    @overload
+    def get[T](self, setting: DefaultedSetting[T]) -> T: ...
+
+    @overload
+    def get[T](self, setting: Setting[T]) -> T | None: ...
+
+    def get(self, setting: Setting[Any]) -> Any:
+        """The value of a setting, or its default while it is unset. The attribute reads the same."""
         if not self._settings.contains(setting.path):
             return setting.default
         # PySide6 has no type conversion to dict, and QSettings keeps a map's type as it stores it
@@ -226,9 +260,10 @@ class Settings:
                 return setting.default
         else:
             value = self._settings.value(setting.path, type=setting.type)
-        return setting.default if setting.validate and not setting.validate(value) else value
+        return setting.default if setting.validate and not setting.validate(value) else setting.load(value)
 
-    def _write[T](self, setting: Setting[T], value: T | None) -> None:
+    def set[T](self, setting: Setting[T], value: T | None) -> None:
+        """Stores the value of a setting, None unsets it."""
         if value is None:
             self._settings.remove(setting.path)
         else:
@@ -277,43 +312,64 @@ class Settings:
     def clear_recent_folders(self) -> None:
         self._recent_folders = None
 
+    def crop_settings(self) -> CropSettings:
+        return CropSettings(mode=self.crop_mode, padding=self.crop_padding_percent / 100.0,
+                            aspect=ASPECT_BY_SETTING[self.crop_aspect_ratio],
+                            taxon_confidence=self.classification_min_confidence_percent / 100.0)
+
+    def detection_filter(self, class_filter: str | None) -> DetectionFilter:
+        """The filter of an export, with the class in effect, as the one stored may not be the loaded model's."""
+        return DetectionFilter(self.detection_min_confidence_percent / 100.0, class_filter)
+
+    def export_options(self, crop_settings: CropSettings, has_classifier: bool) -> ExportOptions:
+        """The export options stored, with crop_settings, which the window takes from its widgets."""
+        return ExportOptions(crop_settings, crop=self.export_crop_images, prefix_class=self.export_prefix_class,
+                             prefix_taxa=self.export_prefix_taxa, has_classifier=has_classifier,
+                             skip_no_detection=self.export_skip_no_detection,
+                             skip_unidentified=self.export_skip_unidentified)
+
     def reset_to_defaults(self) -> None:
         """Clears the portable settings, leaving recent folders and the window layout untouched."""
         for setting in self._portable():
-            self._write(setting, None)
+            self.set(setting, None)
 
     def sync(self) -> None:
         """Writes pending changes to the store now. os._exit skips the QSettings destructor that would."""
         self._settings.sync()
 
-    def export_to_file(self, path: Path, used: dict[Setting[Any], Any] | None = None) -> None:
+    def to_json(self, used: dict[Setting[Any], Any] | None = None) -> str:
         """
-        Writes the portable settings to a JSON file, an unset one as its default or null.
+        The portable settings as a settings file holds them, an unset one as its default or null.
 
         Args:
-            used: Values to write in place of the stored ones, keyed by
+            used: Values to give in place of the stored ones, keyed by
                 setting, such as Settings.classification_model. An export
-                passes what it used where that differs from the choice kept
+                passes what it uses where that differs from the choice kept
                 for later.
         """
         used = used or {}
         groups: dict[str, dict[str, Any]] = {group: {} for group in self.PORTABLE_GROUPS}
         for setting in self._portable():
-            groups[setting.group][setting.key] = used[setting] if setting in used else self._read(setting)
-        data = {"app_version": __version__, "settings": groups}
+            groups[setting.group][setting.key] = used[setting] if setting in used else self.get(setting)
+        return json.dumps({"app_version": __version__, "settings": groups}, indent=2)
+
+    def export_to_file(self, path: Path, used: dict[Setting[Any], Any] | None = None) -> None:
+        """Writes the portable settings to a settings file, with used as in to_json()."""
         with open(utils.long_path(str(path)), "w", encoding="utf-8") as f:
-            f.write(json.dumps(data, indent=2))
+            f.write(self.to_json(used))
 
     def import_from_file(self, path: Path) -> None:
         """
-        Reads the portable settings from a JSON file written by export_to_file().
+        Reads the portable settings from a JSON file as to_json() gives it.
         Settings the file leaves out keep their value, null unsets one, and
-        unknown groups and keys are ignored.
+        other groups are ignored. An unknown key is rejected, as leaving out
+        a setting renamed since would quietly change what an export gives.
 
         Raises:
             OSError: If the file cannot be read.
             ValueError: If the file is not JSON, not shaped like an export, or
-                holds a value of the wrong type. Nothing is imported in that case.
+                holds an unknown key or a value not allowed. Nothing is imported
+                in that case.
         """
         with open(utils.long_path(str(path)), encoding="utf-8") as f:
             data = json.loads(f.read())
@@ -321,6 +377,12 @@ class Settings:
         groups = data.get("settings") if isinstance(data, dict) else None
         if not isinstance(groups, dict) or not all(isinstance(v, dict) for v in groups.values()):
             raise ValueError(f"{path.name} is not a settings file")
+        known = {(setting.group, setting.key) for setting in self._portable()}
+        unknown = [f"{group}.{key}" for group in self.PORTABLE_GROUPS for key in groups.get(group, {})
+                   if (group, key) not in known]
+        if unknown:
+            raise ValueError(f"{path.name} is not a settings file of this version of Detectorist, "
+                             f"which has no setting {', '.join(unknown)}")
         values = {setting: groups[setting.group][setting.key] for setting in self._portable()
                   if setting.key in groups.get(setting.group, {})}
         for setting, value in values.items():
@@ -329,7 +391,7 @@ class Settings:
                 raise ValueError(f"{path.name} is not a settings file: {setting.group}.{setting.key} "
                                  f"must be a {setting.type.__name__}")
             if value is not None and setting.validate and not setting.validate(value):
-                raise ValueError(f"{path.name} is not a settings file: {setting.group}.{setting.key} "
-                                 "is not shaped as its description says")
+                raise ValueError(f"{path.name} is not a settings file of this version of Detectorist, "
+                                 f"which does not accept the value of {setting.group}.{setting.key}")
         for setting, value in values.items():
-            self._write(setting, value)
+            self.set(setting, value)

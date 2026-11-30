@@ -10,6 +10,8 @@
 - Performance improvements:
   - Exporting crops as HEIF takes about 40% less time, with files less than 1% larger. The encoder uses the faster `medium` preset instead of `slow`, at the same quality setting.
   - Segmentation takes about 30% less time. Masks are now computed with an optimized test that gives the same results.
+- Improved Export:
+  - Settings files with settings or values this version does not know, such as those of earlier versions, are not imported.
 - [Dev] Export writes its files in a `WriteWorker` thread instead of the GUI thread, and the `ImageWorker` is renamed `DecodeWorker`.
 ### Fixed
 - The welcome screen now is readable when using dark mode.

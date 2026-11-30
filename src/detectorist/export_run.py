@@ -26,7 +26,7 @@ from .export_files import (
     DetectionsRow,
     csv_writer,
 )
-from .export_planner import ExportOptions
+from .export_planner import DetectionFilter, ExportOptions
 from .image_object import ImageObject
 from .jobs import CancelToken, ClassifyJob, DecodeJob, DetectJob, Job, WriteJob
 from .model_loader import Models
@@ -75,17 +75,6 @@ class ExportResult:
     failed: list[str] = field(default_factory=list[str])  # Filenames of the images that could not be loaded or processed
     skipped: list[str] = field(default_factory=list[str])  # Filenames of the images the options wrote no file for
     classification_rows: list[ClassificationRow] = field(default_factory=list[ClassificationRow])
-
-
-@dataclass(frozen=True)
-class DetectionFilter:
-    """Which of an image's detections an Export keeps: those at or above the threshold, of class_filter if given."""
-    detection_threshold: float
-    class_filter: str | None  # keep only this class, None keeps all
-
-    def keep(self, detections: list[Detection]) -> list[Detection]:
-        return [d for d in detections
-                if d.score >= self.detection_threshold and self.class_filter in (None, d.class_name)]
 
 
 @dataclass(frozen=True, eq=False)

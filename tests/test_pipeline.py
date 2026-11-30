@@ -14,8 +14,8 @@ import numpy as np
 import pytest
 
 from detectorist import inference_worker as inference_worker_module
-from detectorist.export_planner import CropMode, CropSettings, ExportOptions
-from detectorist.export_run import DetectionFilter, ExportWriter
+from detectorist.export_planner import CropMode, CropSettings, DetectionFilter, ExportOptions
+from detectorist.export_run import ExportWriter
 from detectorist.image_object import ImageObject
 from detectorist.jobs import ShowRequest
 from detectorist.pipeline import Pipeline, neighbours

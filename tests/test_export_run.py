@@ -22,8 +22,8 @@ from detectorist.export_files import (
     ClassificationRow,
     DetectionsRow,
 )
-from detectorist.export_planner import CropMode, CropSettings, ExportOptions
-from detectorist.export_run import DetectionFilter, ExportWriter
+from detectorist.export_planner import CropMode, CropSettings, DetectionFilter, ExportOptions
+from detectorist.export_run import ExportWriter
 from detectorist.image_object import ImageObject
 from detectorist.jobs import CancelToken
 from detectorist.pipeline import Pipeline

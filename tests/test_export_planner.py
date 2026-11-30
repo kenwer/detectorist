@@ -131,22 +131,6 @@ class TestBestClassification:
         assert plan_best(DETECTIONS, taxonomies, threshold=0.6) == [D1.box]
 
 
-class TestCropModeFromSetting:
-    def test_parses_current_names(self):
-        assert CropMode.from_setting("most-confident") is CropMode.MOST_CONFIDENT_DETECTION
-        assert CropMode.from_setting("most-centered") is CropMode.MOST_CENTERED
-        assert CropMode.from_setting("each-object") is CropMode.EACH_OBJECT
-        assert CropMode.from_setting("best-classification") is CropMode.BEST_CLASSIFICATION
-
-    @pytest.mark.parametrize("value", ["union", "largest_area", "top_confidence", "all_detected_objects"])
-    def test_names_of_earlier_versions_are_no_longer_known(self, value):
-        assert CropMode.from_setting(value) is None
-
-    def test_unknown_and_missing_are_none(self):
-        assert CropMode.from_setting("bogus") is None
-        assert CropMode.from_setting(None) is None
-
-
 EDGE = Detection((0, 0, 10, 10), 0.9, "Crab")
 CENTER = Detection((45, 45, 10, 10), 0.6, "Fish")
 

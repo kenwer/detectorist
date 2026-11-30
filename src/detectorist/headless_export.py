@@ -24,8 +24,7 @@ from .classifier import Classifier, class_matches
 from .cli import NO_CLASSIFIER, PROG, ExitStatus, ExportArgs
 from .detector import Detector
 from .export_files import DETECTIONS_CSV_NAME, SETTINGS_JSON_NAME
-from .export_planner import CropSettings, ExportOptions
-from .export_run import DetectionFilter, ExportResult, ExportWriter
+from .export_run import ExportResult, ExportWriter
 from .image_object import OpenedPaths, list_supported_images
 from .model_downloader import ModelDownloader
 from .pipeline import Pipeline
@@ -55,7 +54,7 @@ def resolve_settings(args: ExportArgs, settings: Settings) -> None:
     if args.settings_file is not None:
         settings.import_from_file(Path(args.settings_file))
     for setting, value in args.overrides.items():
-        setattr(settings, setting.name, value)
+        settings.set(setting, value)
 
 
 def collect_images(paths: Sequence[str]) -> tuple[list[str], int]:
@@ -273,9 +272,9 @@ class _HeadlessExport:
         Runs the export and returns its result, or why it failed. patterns
         are those of the classifier (see class_matches), None without one.
         """
-        crop_settings = CropSettings.from_settings(settings)
+        crop_settings = settings.crop_settings()
         with_classifier = patterns is not None
-        options = ExportOptions.from_settings(settings, crop_settings, has_classifier=with_classifier)
+        options = settings.export_options(crop_settings, has_classifier=with_classifier)
         output_dir = os.path.abspath(self._args.output)
         writer = ExportWriter(output_dir, options, exposure_correction=settings.image_correct_exposure,
                               with_classification=with_classifier, patterns=patterns or [],
@@ -289,9 +288,7 @@ class _HeadlessExport:
             self._console.info(f"[{index + 1}/{total}] {file_name}")
 
         self._pipeline.export_progress.connect(progress)
-        detection_filter = DetectionFilter(settings.detection_min_confidence_percent / 100.0,
-                                           settings.export_detection_class)
-        self._pipeline.start_export(images, detection_filter, writer)
+        self._pipeline.start_export(images, settings.detection_filter(settings.export_detection_class), writer)
         # Ctrl+C cancels the export, which reports what it wrote as a cancelled result
         (outcome,) = self._wait(self._pipeline.export_finished, self._pipeline.export_failed)
         if isinstance(outcome, ExportResult):

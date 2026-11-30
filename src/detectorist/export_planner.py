@@ -9,15 +9,12 @@ import math
 import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal, Self
+from typing import Literal
 
 from .classifier import identified_ranks
-from .structures import RANK_COUNT, Box, Detection, PlannedFile, RankedName, Rect, SettingEnum, Taxonomy
-
-if TYPE_CHECKING:
-    # Settings imports this module for its defaults
-    from .settings import Settings
+from .structures import RANK_COUNT, Box, Detection, PlannedFile, RankedName, Rect, Taxonomy
 
 type Aspect = tuple[int, int] | Literal["detection-frame", "source-image"]
 
@@ -58,7 +55,7 @@ type PrefixPart = Literal["class", "taxa"]
 _PLACEHOLDERS: dict[PrefixPart, str] = {"class": "<Class>", "taxa": "<Family>_<Genus>_<Species>"}
 
 
-class CropMode(SettingEnum):
+class CropMode(StrEnum):
     MOST_CONFIDENT_DETECTION = "most-confident"  # box of the detection with the highest detection score
     MOST_CENTERED = "most-centered"    # box of the detection closest to the image center
     EACH_OBJECT = "each-object"  # one crop per detection
@@ -78,12 +75,16 @@ class CropSettings:
     aspect: Aspect
     taxon_confidence: float = 0.0  # score a rank needs to count as identified
 
-    @classmethod
-    def from_settings(cls, settings: Settings) -> Self:
-        """The crop settings stored, which Settings validates."""
-        return cls(mode=CropMode(settings.crop_mode), padding=settings.crop_padding_percent / 100.0,
-                   aspect=ASPECT_BY_SETTING[settings.crop_aspect_ratio],
-                   taxon_confidence=settings.classification_min_confidence_percent / 100.0)
+
+@dataclass(frozen=True)
+class DetectionFilter:
+    """Which of an image's detections an Export keeps: those at or above the threshold, of class_filter if given."""
+    detection_threshold: float
+    class_filter: str | None  # keep only this class, None keeps all
+
+    def keep(self, detections: list[Detection]) -> list[Detection]:
+        return [d for d in detections
+                if d.score >= self.detection_threshold and self.class_filter in (None, d.class_name)]
 
 
 @dataclass(frozen=True)
@@ -98,14 +99,6 @@ class ExportOptions:
     has_classifier: bool = False  # whether a classifier names the detections, which taxa and skip_unidentified take
     skip_no_detection: bool = False  # plan nothing for an image without detections
     skip_unidentified: bool = False  # also leave out unidentified detections, see _skips_unidentified
-
-    @classmethod
-    def from_settings(cls, settings: Settings, crop_settings: CropSettings, has_classifier: bool) -> Self:
-        """The export options stored, with crop_settings, which the window takes from its widgets."""
-        return cls(crop_settings, crop=settings.export_crop_images, prefix_class=settings.export_prefix_class,
-                   prefix_taxa=settings.export_prefix_taxa, has_classifier=has_classifier,
-                   skip_no_detection=settings.export_skip_no_detection,
-                   skip_unidentified=settings.export_skip_unidentified)
 
     def plan(self, file_name: str, detections: list[Detection], image_height: int, image_width: int,
              taxonomy_by_box: Mapping[Box, Taxonomy]) -> list[PlannedFile]:

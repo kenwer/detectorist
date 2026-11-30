@@ -1869,6 +1869,19 @@ def test_export_dialog_previews_the_shown_image(qtbot, window, folder, monkeypat
     assert f"    {DETECTIONS_CSV_NAME}\n" in preview
 
 
+@pytest.mark.parametrize(("widget", "setting"), [
+    ("detection_confidence_slider", Settings.detection_min_confidence_percent),
+    ("detection_confidence_spin_box", Settings.detection_min_confidence_percent),
+    ("taxon_confidence_slider", Settings.classification_min_confidence_percent),
+    ("taxon_confidence_spin_box", Settings.classification_min_confidence_percent),
+    ("padding_slider", Settings.crop_padding_percent),
+    ("padding_spin_box", Settings.crop_padding_percent),
+])
+def test_percentages_can_be_set_as_far_as_the_settings_allow(window, widget, setting):
+    control = getattr(window.ui, widget)
+    assert (control.minimum(), control.maximum()) == (setting.low, setting.high)
+
+
 def test_actions_use_the_platform_shortcuts(window):
     assert window.ui.open_images_action.shortcuts() == QKeySequence.keyBindings(QKeySequence.StandardKey.Open)
     assert window.ui.copy_filenames_to_clipboard_action.shortcuts() == QKeySequence.keyBindings(QKeySequence.StandardKey.Copy)

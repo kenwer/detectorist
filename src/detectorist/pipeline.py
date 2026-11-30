@@ -32,7 +32,8 @@ from .cache import ImageStore, image_cache_budget, results_cache_budget
 from .classifier import Classifier, species_restriction
 from .decode_worker import DecodeWorker
 from .detector import Detector
-from .export_run import DetectionFilter, ExportRun, ExportWriter
+from .export_planner import DetectionFilter
+from .export_run import ExportRun, ExportWriter
 from .image_object import ImageObject
 from .inference_worker import InferenceWorker
 from .jobs import ClassifierId, ClassifyJob, DecodeJob, DetectJob, DisplayJob, Job, ShowRequest, WriteJob

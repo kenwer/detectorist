@@ -186,7 +186,7 @@ detectorist export PATH... -o DIR [options]
 | Option | Meaning |
 | --- | --- |
 | `-o`, `--output DIR` | The folder the images and CSV files are written to, created if missing. |
-| `--settings FILE` | Take the settings from a `detectorist-settings.json`, e.g. of an export made in the window. |
+| `--settings FILE` | Take the settings from a `detectorist-settings.json`, e.g. of an export made in the window. One written by another version of Detectorist is refused if it holds settings this version does not know. |
 | `--detection-model NAME` | The detection model, by its name as the app shows it or its file name. Needed if more than one is installed. |
 | `--classification-model NAME` | The classifier, by name or file name, or `none`. |
 | `--species-list FILE`, `--no-species-list` | Restrict the classifier to the species, genera or families listed in a text file, one per line, as in the species list dialog. Or ignore the species list of the settings file. |
