@@ -76,12 +76,14 @@ def test_dialog_is_only_as_tall_as_its_contents(make_dialog, qtbot):
 def test_long_model_names_wrap_instead_of_squeezing_the_preview(make_dialog, qtbot):
     summary = "\n".join(f"{name}-classification-bc2-224-ft-full-fp16-2026-11-25, 80%, 1234 species listed"
                         for name in ("fish", "sulawesi-fish"))
+    short_dialog = make_dialog()
     dialog = make_dialog(detection_summary=summary)
-    dialog.show()
-    qtbot.waitExposed(dialog)
+    for shown in (short_dialog, dialog):
+        shown.show()
+        qtbot.waitExposed(shown)
 
     label = dialog.ui.detection_summary_label
-    assert dialog.ui.preview_group_box.width() > dialog.width() / 2
+    assert dialog.ui.preview_group_box.width() == short_dialog.ui.preview_group_box.width()
     assert label.height() >= label.heightForWidth(label.width())
 
 

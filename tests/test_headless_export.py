@@ -346,7 +346,8 @@ def test_the_species_list_restricts_the_classifier(export, photos, tmp_path, spe
 
 def test_ctrl_c_stops_the_export_keeping_what_was_written(export, photos, tmp_path, detector_factory):
     out = tmp_path / "out"
-    detector_factory.on_detect = lambda name: os.kill(os.getpid(), signal.SIGINT) if name == "b.png" else None
+    # Not os.kill, which on Windows ends the process instead of sending it SIGINT
+    detector_factory.on_detect = lambda name: signal.raise_signal(signal.SIGINT) if name == "b.png" else None
 
     status, printed = export(str(photos), "-o", str(out))
 
