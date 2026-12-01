@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+### Changed
+- [Dev] Upgrade dependencies.
+
 ## [0.16.0] - 2026-11-30
 ### Added
 - The image can be zoomed and panned with the trackpad, the mouse wheel, double-click or the `View` menu.

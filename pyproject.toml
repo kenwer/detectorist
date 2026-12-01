@@ -41,7 +41,7 @@ build = [
     "dmgbuild>=2.0; sys_platform == 'darwin'",
     # Nuitka converts the PNG app icon with it, nothing imports it directly
     "imageio>=2.38",
-    "nuitka>=4.3",
+    "nuitka>=4.4.1",
 ]
 
 [project.scripts]
@@ -214,7 +214,6 @@ nuitka \
 # Unversioned, so Dock items survive an update
 APP="$OUTPUT_DIR/Detectorist.app"
 mv "$OUTPUT_DIR/main.app" "$APP"
-uv run --locked --script scripts/strip_macos_bundle.py "$APP"
 # dmgbuild rather than create-dmg: it writes the window layout itself, no Finder AppleScript to hang on a headless runner.
 # GitHub's macOS runners intermittently fail hdiutil with "Resource busy" (actions/runner-images#7522),
 # and dmgbuild only retries the detach
