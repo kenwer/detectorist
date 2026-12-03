@@ -103,11 +103,6 @@ def test_unnamed_boxes_counts_failed_boxes_if_asked_to():
 
     assert results.unnamed_boxes(0.5, ["Fish"], include_failed=True) == [FISH.box, FAILED_FISH.box]
 
-def test_unnamed_boxes_honours_the_class_filter():
-    results = ImageResults(STAMP, [FISH, CRAB], 1.0)
-
-    assert results.unnamed_boxes(0.0, ["*"], class_filter="Crab") == [CRAB.box]
-
 
 def test_results_size_counts_packed_masks():
     mask = PackedMask.from_mask(np.full((32, 32), 255, dtype=np.uint8))

@@ -1,8 +1,8 @@
 [
   {
-    "name": "Fish Segmentation (Focus-Aware)",
+    "name": "Fish Segmentation",
     "size_mb": 115,
-    "description": "Locates fish using a transformer-based instance segmentation model with two classes that separate in-focus from out-of-focus fish.",
+    "description": "Locates fish using a transformer-based instance segmentation model.",
     "url": "https://github.com/kenwer/detectorist/raw/main/models/fish-focus-036-maxsp500-simp05-seg-transformer-2026-11-25.onnx.gz",
     "release_date": "2026-11-25",
     "supersedes": [
@@ -15,9 +15,9 @@
     ]
   },
   {
-    "name": "Apoidea Segmentation (Focus-Aware)",
+    "name": "Apoidea Segmentation",
     "size_mb": 115,
-    "description": "Locates bees, wasps, and related Apoidea species using a transformer-based instance segmentation model with two classes that separate in-focus from out-of-focus individuals.",
+    "description": "Locates bees, wasps, and related Apoidea species using a transformer-based instance segmentation model.",
     "url": "https://github.com/kenwer/detectorist/raw/main/models/apoidea-focus-042-maxsp1000-simp05-seg-transformer-2026-11-22.onnx.gz",
     "release_date": "2026-11-22",
     "supersedes": [

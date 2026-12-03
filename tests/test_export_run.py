@@ -28,7 +28,6 @@ from detectorist.export_files import (
 from detectorist.export_planner import (
     CropMode,
     CropSettings,
-    DetectionFilter,
     ExportOptions,
     ImageFiles,
     NamePrefix,
@@ -62,7 +61,7 @@ def run_export(qtbot, tmp_path_factory):
         (models_dir / name).write_bytes(b"model")
 
     def run(image_paths, detector, detection_confidence, output_dir, options, progress,
-            class_filter=None, classifier=None, taxon_confidence=0.0):
+            classifier=None, taxon_confidence=0.0):
         options = replace(options, has_classifier=classifier is not None,
                           crop_settings=replace(options.crop_settings, taxon_confidence=taxon_confidence))
         writer = ExportWriter(output_dir, options, False, classifier.patterns if classifier is not None else (), "{}")
@@ -85,8 +84,7 @@ def run_export(qtbot, tmp_path_factory):
                     pipeline.cancel_export()
 
             pipeline.export_progress.connect(on_progress)
-            pipeline.start_export(image_paths, DetectionFilter(detection_confidence, class_filter),
-                                     writer)
+            pipeline.start_export(image_paths, detection_confidence, writer)
             qtbot.waitUntil(lambda: bool(outcome))
         finally:
             pipeline.shutdown()
@@ -148,27 +146,6 @@ def test_detections_below_confidence_are_dropped(tmp_path, run_export):
 
     assert result.detections_rows == [("faint.png", 0, "N/A", 0, "no")]
     assert os.path.isfile(os.path.join(output_dir, "no-detection_faint.png"))
-
-
-def test_class_filter_drops_detections_of_other_classes(tmp_path, run_export):
-    paths = make_images(tmp_path, ["both.png", "fish_only.png"])
-    fish = Detection((10, 10, 20, 20), 0.9, "Fish")
-    crab = Detection((30, 20, 10, 10), 0.8, "Crab")
-    detector = FakeDetector({"both.png": [fish, crab], "fish_only.png": [fish]})
-    output_dir = str(tmp_path / "out")
-
-    result = run_export(paths, detector, detection_confidence=0.5,
-                       output_dir=output_dir, options=OPTIONS,
-                       progress=always_continue, class_filter="Crab")
-
-    # The crab wins although the fish scores higher. An image without a crab counts as empty
-    assert result.detections_rows == [
-        ("both.png", 0.8, "Crab", 1, "yes"),
-        ("fish_only.png", 0, "N/A", 0, "no"),
-    ]
-    with Image.open(os.path.join(output_dir, "Crab_both_crop_1.png")) as crop:
-        assert crop.size == (10, 10)
-    assert os.path.isfile(os.path.join(output_dir, "no-detection_fish_only.png"))
 
 
 def test_a_skipped_image_writes_no_file_but_keeps_its_row(tmp_path, run_export):

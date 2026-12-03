@@ -79,7 +79,7 @@ def test_export_options_become_setting_overrides():
     args = parse_export_args([
         "photos", "-o", "out", "--min-detection-conf", "40", "--min-taxon-conf", "55", "--crop-mode", "most-centered",
         "--crop-aspect", "3:2", "--crop-padding", "0", "--no-exposure-correction", "--image-files", "whole",
-        "--name-prefix", "class+taxa", "--require", "family", "--detection-class", "Fish"])
+        "--name-prefix", "class+taxa", "--require", "family"])
 
     assert args.overrides == {
         Settings.detection_min_confidence_percent: 40,
@@ -91,7 +91,6 @@ def test_export_options_become_setting_overrides():
         Settings.export_image_files: "whole",
         Settings.export_name_prefix: "class+taxa",
         Settings.export_require: "family",
-        Settings.export_detection_class: "Fish",
     }
 
 
@@ -101,12 +100,6 @@ def test_no_csv_leaves_out_the_csv_files():
 
 def test_options_left_out_set_nothing():
     assert parse_export_args(["photos", "-o", "out"]).overrides == {}
-
-
-@pytest.mark.parametrize("all_classes", ["all", "All"])
-def test_all_clears_the_detection_class(all_classes):
-    args = parse_export_args(["p", "--detection-class", all_classes])
-    assert args.overrides == {Settings.export_detection_class: None}
 
 
 @pytest.mark.parametrize(("given", "species_list"), [

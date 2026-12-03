@@ -69,16 +69,6 @@
           </property>
          </widget>
         </item>
-        <item>
-         <widget class="QLabel" name="class_filter_label">
-          <property name="toolTip">
-           <string>Export follows the class chosen in Show in the side panel</string>
-          </property>
-          <property name="indent">
-           <number>21</number>
-          </property>
-         </widget>
-        </item>
        </layout>
       </widget>
      </item>
@@ -203,7 +193,7 @@
              <item>
               <widget class="QCheckBox" name="cb_prefix_class">
                <property name="toolTip">
-                <string>The detected class, such as Fish_in-focus</string>
+                <string>The detected class, such as Fish</string>
                </property>
                <property name="text">
                 <string>Detection class</string>

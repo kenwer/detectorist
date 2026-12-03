@@ -18,7 +18,6 @@ from .export_planner import (
     DEFAULT_CROP_MODE,
     CropMode,
     CropSettings,
-    DetectionFilter,
     ExportOptions,
     ImageFiles,
     NamePrefix,
@@ -138,9 +137,13 @@ class Settings:
     GROUP_MODEL = "model"    # detection and classification models and their confidences
     GROUP_IMAGE = "image"    # how images are shown and exported, such as exposure correction
     GROUP_CROP = "crop"      # crop mode, aspect ratio and padding
-    GROUP_EXPORT = "export"  # choices last made in the Export dialog, and the Show filter
+    GROUP_EXPORT = "export"  # choices last made in the Export dialog
     # The groups settings files hold, in the order they list them
     PORTABLE_GROUPS = [GROUP_MODEL, GROUP_IMAGE, GROUP_CROP, GROUP_EXPORT]
+    # Settings files of earlier versions still import, their values for these left out
+    REMOVED_KEYS = {
+        (GROUP_EXPORT, "detection_class"),  # the Show class filter, removed after 0.16.0
+    }
 
     MAX_RECENT_FOLDERS = 10
 
@@ -209,8 +212,6 @@ class Settings:
     export_write_csv = DefaultedSetting(GROUP_EXPORT, bool,
                                         "Whether Export writes the CSV files, as last chosen in the Export dialog.",
                                         default=ExportOptions.write_csv)
-    export_detection_class = Setting(GROUP_EXPORT, str,
-                                  "The class chosen in Show, whose detections alone are exported, or None for all classes.")
 
     def __init__(self, qsettings: QSettings | None = None):
         """
@@ -317,9 +318,8 @@ class Settings:
                             aspect=ASPECT_BY_SETTING[self.crop_aspect_ratio],
                             taxon_confidence=self.classification_min_confidence_percent / 100.0)
 
-    def detection_filter(self, class_filter: str | None) -> DetectionFilter:
-        """The filter of an export, with the class in effect, as the one stored may not be the loaded model's."""
-        return DetectionFilter(self.detection_min_confidence_percent / 100.0, class_filter)
+    def detection_threshold(self) -> float:
+        return self.detection_min_confidence_percent / 100.0
 
     def export_options(self, has_classifier: bool) -> ExportOptions:
         """The options of an export, with whether it uses a classifier, as the one stored may not fit the loaded model."""
@@ -368,8 +368,9 @@ class Settings:
         """
         Reads the portable settings from a JSON file as to_json() gives it.
         Settings the file leaves out keep their value, null unsets one, and
-        other groups are ignored. An unknown key is rejected, as leaving out
-        a setting renamed since would quietly change what an export gives.
+        other groups are ignored, as are the keys of removed settings. Any
+        other unknown key is rejected, as leaving out a setting renamed since
+        would quietly change what an export gives.
 
         Raises:
             OSError: If the file cannot be read.
@@ -383,7 +384,7 @@ class Settings:
         groups = data.get("settings") if isinstance(data, dict) else None
         if not isinstance(groups, dict) or not all(isinstance(v, dict) for v in groups.values()):
             raise ValueError(f"{path.name} is not a settings file")
-        known = {(setting.group, setting.key) for setting in self._portable()}
+        known = {(setting.group, setting.key) for setting in self._portable()} | self.REMOVED_KEYS
         unknown = [f"{group}.{key}" for group in self.PORTABLE_GROUPS for key in groups.get(group, {})
                    if (group, key) not in known]
         if unknown:

@@ -17,7 +17,7 @@ from typing import Literal
 from .cache import ImageStore
 from .classifier import class_matches
 from .export_files import ClassificationRow, Cropped, DataFiles, DetectionsRow, Failure
-from .export_planner import DetectionFilter, ExportOptions, ImageFiles
+from .export_planner import ExportOptions, ImageFiles
 from .image_object import ImageObject
 from .jobs import CancelToken, ClassifyJob, DecodeJob, DetectJob, Job, WriteJob
 from .model_loader import Models
@@ -151,9 +151,9 @@ class ExportWriter:
     def plan(self, image_path: str, image: ImageObject, detections: list[Detection],
              names: Mapping[Box, Taxonomy]) -> PlannedImage | None:
         """
-        Plans the files of one image and its rows. detections are those the
-        run keeps (see DetectionFilter), names what the classifier said about
-        them, empty without one. Returns None if that failed, which takes a
+        Plans the files of one image and its rows. detections are those at or
+        above the run's detection threshold, names what the classifier said
+        about them, empty without one. Returns None if that failed, which takes a
         Failure.PROCESS row (see write_failure).
         """
         file_name = os.path.basename(image_path)
@@ -229,10 +229,10 @@ class ExportRun:
     export does not evict the images browsed.
     """
 
-    def __init__(self, paths: list[str], detection_filter: DetectionFilter, writer: ExportWriter, store: ImageStore):
+    def __init__(self, paths: list[str], detection_threshold: float, writer: ExportWriter, store: ImageStore):
         self.paths = list(paths)
         self._store = store
-        self.detection_filter = detection_filter
+        self.detection_threshold = detection_threshold  # detections below it are left out of the export
         self.writer = writer
         self.token = CancelToken()  # carried by every job of the run, cancelled when the run ends
         self.failure: str | None = None  # why the run cannot go on, write_pending raises it after the images before
@@ -309,7 +309,7 @@ class ExportRun:
                 if cached is None:
                     assert models.detector_id is not None, "the detector must be loaded"
                     return DetectJob(item.image, models.detector_id, self.token)
-                item.detections = self.detection_filter.keep(cached.detections)
+                item.detections = [d for d in cached.detections if d.score >= self.detection_threshold]
                 if models.classifier_state.is_loaded_or_loading:
                     if models.classifier_id is None:
                         return None

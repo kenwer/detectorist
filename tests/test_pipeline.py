@@ -16,7 +16,7 @@ import pytest
 
 from detectorist import inference_worker as inference_worker_module
 from detectorist.export_files import CLASSIFICATION_CSV_NAME, CSV_ENCODING
-from detectorist.export_planner import CropMode, CropSettings, DetectionFilter, ExportOptions
+from detectorist.export_planner import CropMode, CropSettings, ExportOptions
 from detectorist.export_run import ExportWriter
 from detectorist.image_object import ImageObject
 from detectorist.jobs import ShowRequest
@@ -619,13 +619,13 @@ def test_unloading_the_classifier_reports_the_detected_images(qtbot, tmp_path, m
     assert env.rec.cached_now == [path_a]
 
 
-def start_export(env, paths, output_dir, threshold=0.5, class_filter=None, with_classification=False):
+def start_export(env, paths, output_dir, threshold=0.5, with_classification=False):
     writer = ExportWriter(str(output_dir), ExportOptions(EXPORT_CROP, has_classifier=with_classification),
                           exposure_correction=False, patterns=["Fish"], settings_json="{}")
     finished, progress = [], []
     env.pipeline.export_finished.connect(finished.append)
     env.pipeline.export_progress.connect(lambda index, total, name: progress.append((index, total, name)))
-    env.pipeline.start_export(paths, DetectionFilter(threshold, class_filter), writer)
+    env.pipeline.start_export(paths, threshold, writer)
     return finished, progress
 
 

@@ -154,8 +154,6 @@ class DetectoristApp(QMainWindow):
         # The classifier the user chose, by filename. It stays the choice while a
         # detection model is loaded that it does not apply to.
         self._preferred_classifier: str | None = None
-        # The class chosen in Show, kept while a model that does not detect it is loaded
-        self._preferred_class_filter: str | None = None
         # Classes of the loaded detection model. They decide which classifiers are offered.
         self._detector_class_names: list[str] = []
         self._last_output_dir: str | None = None
@@ -263,8 +261,8 @@ class DetectoristApp(QMainWindow):
         self.ui.quit_action.triggered.connect(self.close)
 
         self.ui.detection_confidence_slider.valueChanged.connect(self._on_detection_confidence_changed)
-        self.ui.detection_confidence_spin_box.valueChanged.connect(self._display_filtered_results)
-        self.ui.taxon_confidence_slider.valueChanged.connect(self._display_filtered_results)
+        self.ui.detection_confidence_spin_box.valueChanged.connect(self._refresh_results)
+        self.ui.taxon_confidence_slider.valueChanged.connect(self._refresh_results)
 
         # Connect crop controls
         self._crop_modes.value_changed.connect(self.update_crop_bands)
@@ -346,7 +344,6 @@ class DetectoristApp(QMainWindow):
         self.model.modelReset.connect(self._update_export_action_state)
         self.ui.model_select_combo_box.currentIndexChanged.connect(self.on_model_selected)
         self.ui.classifier_combo_box.currentIndexChanged.connect(self._on_classifier_chosen)
-        self.ui.class_filter_combo_box.currentIndexChanged.connect(self.on_class_filter_changed)
 
         # Find and populate models (must be after the Pipeline exists so _on_model_availability_changed can reach it)
         self._refresh_model_list()
@@ -396,13 +393,6 @@ class DetectoristApp(QMainWindow):
         # After Import Settings, the refresh selects the imported choice.
         self._preferred_classifier = self.settings.classification_model
         self._refresh_classifier_list()
-
-        # Like the classifier, the Show filter is selected once a model that detects its class has loaded.
-        # After Import Settings the loaded model may stay, and its classes are listed already.
-        self._preferred_class_filter = self.settings.export_detection_class
-        if self.ui.class_filter_combo_box.count():
-            self._select_preferred_class_filter()
-            self._display_filtered_results()
 
         self._apply_detection_and_crop_settings()
 
@@ -455,9 +445,6 @@ class DetectoristApp(QMainWindow):
 
         # Auto correct camera exposure bias
         self.settings.image_correct_exposure = self.ui.cb_comp_cam_exposure.isChecked()
-
-        # Show filter
-        self.settings.export_detection_class = self._preferred_class_filter
 
     def _clear_results(self):
         """Empties the results table and its summary, while no detection result is shown."""
@@ -671,9 +658,6 @@ class DetectoristApp(QMainWindow):
         self._apply_detection_and_crop_settings()
         self._preferred_classifier = None
         self.ui.classifier_combo_box.setCurrentIndex(0)
-        # Set directly, as the combo box may show all classes already and then not signal the change
-        self._preferred_class_filter = None
-        self.ui.class_filter_combo_box.setCurrentIndex(0)
 
         self._save_settings()
         self.ui.status_bar.showMessage("Settings reset to defaults.", 3000)
@@ -785,7 +769,7 @@ class DetectoristApp(QMainWindow):
         if not self.current_image_path or self.ui.model_select_combo_box.count() == 0:
             return False
         self.pipeline.show(ShowRequest(self.current_image_path, self.ui.cb_comp_cam_exposure.isChecked(),
-                                       self.ui.detection_confidence_slider.value() / 100.0))
+                                       self._detection_threshold()))
         return True
 
     def toggle_all_overlays(self):
@@ -802,10 +786,6 @@ class DetectoristApp(QMainWindow):
         """Handles the result of loading a model in the Pipeline."""
         self.ui.image_view.set_class_color_map(class_names)
         self.ui.toggle_masks_action.setEnabled(is_segmentation)
-        with QSignalBlocker(self.ui.class_filter_combo_box):
-            self.ui.class_filter_combo_box.clear()
-            self.ui.class_filter_combo_box.addItems(["All classes", *class_names])
-        self._select_preferred_class_filter()
         self._all_detection_results = []
         # An image still loading moves on to detection by itself, see handle_image_loaded
         image_shown, self._detected = self._detected, False
@@ -837,7 +817,7 @@ class DetectoristApp(QMainWindow):
             return
 
         self._last_load_time_ms = load_time_ms
-        self._show_summary(self._filtered_results())
+        self._show_summary(self._shown_detections())
         if image_object is self.ui.image_view.image:
             self.ui.image_view.set_display(display)
             return
@@ -868,7 +848,7 @@ class DetectoristApp(QMainWindow):
         # The names follow with classification_complete
         self._taxonomy_by_box = {}
         self._classification_pending = self.ui.classifier_combo_box.currentData() is not None
-        self._display_filtered_results()
+        self._refresh_results()
 
     def handle_classification_complete(self, image_path: str, taxonomy_by_box: dict[Box, Taxonomy], classification_time_ms: float):
         """Handles the classification_complete signal from the Pipeline."""
@@ -877,35 +857,18 @@ class DetectoristApp(QMainWindow):
         self._taxonomy_by_box = taxonomy_by_box
         self._classification_pending = False
         self._last_classification_time_ms = classification_time_ms
-        self._display_filtered_results()
+        self._refresh_results()
 
     def handle_classifier_error(self, message: str):
         """Handles the classifier_error signal from the Pipeline. The detections stay as they are."""
         show_error_toast(self, "Classifier error", message)
 
-    def _select_preferred_class_filter(self) -> None:
-        """
-        Selects the preferred class in Show, or all classes while the loaded
-        model does not detect it. The preference stays for a model that does.
-        """
-        combo = self.ui.class_filter_combo_box
-        with QSignalBlocker(combo):
-            combo.setCurrentIndex(max(combo.findText(self._preferred_class_filter or ""), 0))
+    def _detection_threshold(self) -> float:
+        return self.ui.detection_confidence_slider.value() / 100.0
 
-    def _selected_class_filter(self) -> str | None:
-        """The class name chosen in the class filter, or None for "All classes"."""
-        if self.ui.class_filter_combo_box.currentIndex() <= 0:
-            return None
-        return self.ui.class_filter_combo_box.currentText()
-
-    def _filtered_results(self) -> list[Detection]:
-        """Returns detection results filtered by the current detection confidence and class filter selections."""
-        detection_confidence = self.ui.detection_confidence_slider.value() / 100.0
-        results = [d for d in self._all_detection_results if d.score >= detection_confidence]
-        selected = self._selected_class_filter()
-        if selected is None:
-            return results
-        return [d for d in results if d.class_name == selected]
+    def _shown_detections(self) -> list[Detection]:
+        """The detections at or above the detection confidence, those the view and the table show."""
+        return [d for d in self._all_detection_results if d.score >= self._detection_threshold()]
 
     def _pending_boxes(self) -> set[Box]:
         """
@@ -915,19 +878,18 @@ class DetectoristApp(QMainWindow):
         filename = self.ui.classifier_combo_box.currentData()
         if not self._classification_pending or filename is None:
             return set()
-        to_name = detections_to_classify(self._all_detection_results, self.ui.detection_confidence_slider.value() / 100.0,
+        to_name = detections_to_classify(self._all_detection_results, self._detection_threshold(),
                                          self._model_downloader.classifies(filename))
         return {d.box for d in to_name} - self._taxonomy_by_box.keys()
 
-    def _display_filtered_results(self):
-        """Updates the UI with detection results filtered by the current class selection."""
-        filtered = self._filtered_results()
+    def _refresh_results(self):
+        """Updates the UI with the detection results at or above the detection confidence."""
+        shown = self._shown_detections()
         threshold = self.ui.taxon_confidence_slider.value() / 100.0
-        # Counted over all detections, as the class filter does not change what is named
         pending = self._pending_boxes()
-        self._show_results(filtered, threshold, pending)
-        styles = taxon_styles(filtered, self._taxonomy_by_box, threshold)
-        self.ui.image_view.set_detections(filtered, styles, pending)
+        self._show_results(shown, threshold, pending)
+        styles = taxon_styles(shown, self._taxonomy_by_box, threshold)
+        self.ui.image_view.set_detections(shown, styles, pending)
         self.update_crop_bands()
         if self._detected:
             self._set_activity(f"Classifying {count_noun(len(pending), 'object')}..." if pending else None)
@@ -941,12 +903,7 @@ class DetectoristApp(QMainWindow):
         """
         self._classification_pending = self._detected and self.ui.classifier_combo_box.currentData() is not None
         self._show_current_image()
-        self._display_filtered_results()
-
-    def on_class_filter_changed(self):
-        """Re-displays detection results when the class filter selection changes."""
-        self._preferred_class_filter = self._selected_class_filter()
-        self._display_filtered_results()
+        self._refresh_results()
 
     def handle_pipeline_error(self, image_path: str, message: str):
         """Handles an error signal from the Pipeline."""
@@ -1108,7 +1065,7 @@ class DetectoristApp(QMainWindow):
         self._taxonomy_by_box = {}
         self._classification_pending = self._detected and self.ui.classifier_combo_box.currentData() is not None
         self._update_list_fit_column()
-        self._display_filtered_results()
+        self._refresh_results()
 
     def _update_list_fit_column(self):
         """Shows the results' list fit column while the classifier is restricted to a species list."""
@@ -1212,7 +1169,7 @@ class DetectoristApp(QMainWindow):
                 or crop_settings.mode == CropMode.BEST_CLASSIFICATION and self._classification_pending):
             self.ui.image_view.set_crop_rects([])
             return
-        crop_tuples = plan_crops(self._filtered_results(), image.height, image.width, crop_settings, self._taxonomy_by_box)
+        crop_tuples = plan_crops(self._shown_detections(), image.height, image.width, crop_settings, self._taxonomy_by_box)
         self.ui.image_view.set_crop_rects([QRect(*crop_tuple) for crop_tuple in crop_tuples])
 
     def _set_last_output_dir(self, path: str):
@@ -1265,10 +1222,9 @@ class DetectoristApp(QMainWindow):
         path = self.current_image_path
         preview_image = None
         if image is not None and path is not None and self._detected and not self._pending_boxes():
-            preview_image = PreviewImage(path, self._filtered_results(), image.height, image.width, self._taxonomy_by_box)
+            preview_image = PreviewImage(path, self._shown_detections(), image.height, image.width, self._taxonomy_by_box)
         self._export_controller.export(ExportRequest(
             all_images, self._selected_image_files(), preview_image,
-            class_filter=self._selected_class_filter(),
             classifier=classifier,
             patterns=self._model_downloader.classifies(classifier) if classifier else [],
             crop_summary=self._crop_summary(self.settings.crop_mode),

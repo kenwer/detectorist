@@ -24,7 +24,7 @@ from .settings import PercentSetting, Setting, Settings
 
 EXPORT_COMMAND = "export"
 NO_CLASSIFIER = "none"  # stands for no classifier where --classification-model takes a model name
-ALL = "all"  # stands for no restriction where --detection-class takes a class and --species-list a file
+ALL = "all"  # stands for no restriction where --species-list takes a file
 
 
 class ExitStatus(IntEnum):
@@ -96,11 +96,6 @@ def _name_or(word: str):
     return parse
 
 
-def _class_filter(text: str) -> str | None:
-    """An argparse type for a detection class, or None for ALL."""
-    return None if text.casefold() == ALL else text
-
-
 def _with_version(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
@@ -144,9 +139,6 @@ def build_export_parser() -> argparse.ArgumentParser:
     models.add_argument("--detection-model", metavar="NAME",
                         help="detection model, by its name or file name. Defaults to the settings file's, "
                              "or the only one installed.")
-    models.add_argument("--detection-class", type=_class_filter, metavar="NAME",
-                        help="export only the detections of this class of the detection model, like the window's "
-                             f"Show filter, or '{ALL}' (default {ALL})")
     models.add_argument("--classification-model", type=_name_or(NO_CLASSIFIER), metavar="NAME",
                         help="classification model naming family, genus and species, by its name or file name, "
                              f"or '{NO_CLASSIFIER}' (default {NO_CLASSIFIER})")
@@ -181,7 +173,7 @@ def build_export_parser() -> argparse.ArgumentParser:
                              "detections identified to family, which takes a classification model. The detections "
                              f"CSV lists all images either way (default {Settings.export_require.default}).")
     export.add_argument("--name-prefix", choices=[prefix.value for prefix in NamePrefix],
-                        help="start file names with the detection class, such as Fish_in-focus, the taxa (family, "
+                        help="start file names with the detection class, such as Fish, the taxa (family, "
                              "genus and species), both, or neither. Without a classification model, the class "
                              f"stands in for the taxa (default {Settings.export_name_prefix.default}).")
     export.add_argument("--csv", dest="write_csv", action=argparse.BooleanOptionalAction,
@@ -201,7 +193,6 @@ _SETTING_OPTIONS: dict[str, Setting[Any]] = {
     "require": Settings.export_require,
     "name_prefix": Settings.export_name_prefix,
     "write_csv": Settings.export_write_csv,
-    "detection_class": Settings.export_detection_class,
 }
 
 

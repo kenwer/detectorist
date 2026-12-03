@@ -55,7 +55,6 @@ class ExportRequest:
     all_images: list[str]  # full paths, all in one folder
     selected_images: list[str]
     preview_image: PreviewImage | None  # the example while it is in scope, else the preview counts the images
-    class_filter: str | None  # the class whose detections alone are exported, None for all
     classifier: str | None  # model file name, None for no classifier
     patterns: list[str]  # the detection classes the classifier names, empty without one
     crop_summary: str  # the crop panel's settings
@@ -114,7 +113,7 @@ class ExportDialog(QDialog):
         self.ui.note_label.setSizePolicy(note_policy)
         self.ui.preview_tree.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
         small_font = QApplication.font(cast(bytes, "QSmallFont"))  # the stub asks for bytes, PySide only takes str
-        for label in (self.ui.detection_summary_label, self.ui.class_filter_label, self.ui.crop_summary_label,
+        for label in (self.ui.detection_summary_label, self.ui.crop_summary_label,
                       self.ui.settings_file_label, self.ui.note_label):
             label.setFont(small_font)
 
@@ -124,8 +123,6 @@ class ExportDialog(QDialog):
         # One selected image is usually just the one being looked at, while several are picked on purpose
         self.ui.rb_selected.setChecked(len(request.selected_images) > 1)
         self.ui.detection_summary_label.setText(request.detection_summary)
-        self.ui.class_filter_label.setText(f"Only {request.class_filter} detections (Show filter)")
-        self.ui.class_filter_label.setVisible(bool(request.class_filter))
 
         self._image_files = EnumButtonGroup(self.ui.btngroup_image_files, {
             ImageFiles.CROPS: self.ui.rb_crop,

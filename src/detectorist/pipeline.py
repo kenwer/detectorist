@@ -32,7 +32,6 @@ from .cache import ImageStore, image_cache_budget, results_cache_budget
 from .classifier import Classifier, species_restriction
 from .decode_worker import DecodeWorker
 from .detector import Detector
-from .export_planner import DetectionFilter
 from .export_run import ExportRun, ExportWriter
 from .image_object import ImageObject
 from .inference_worker import InferenceWorker
@@ -237,16 +236,16 @@ class Pipeline(QObject):
         self._hand_classifier_to_worker(self._loaded_classifier)
         self._schedule()
 
-    def start_export(self, paths: list[str], detection_filter: DetectionFilter, writer: ExportWriter):
+    def start_export(self, paths: list[str], detection_threshold: float, writer: ExportWriter):
         """
         Runs the loaded models over paths and hands each image to writer, in
         order, which the caller has opened, with the detections
-        detection_filter keeps. Only those are named. Browsing pauses until
+        at or above detection_threshold. Only those are named. Browsing pauses until
         the run ends with export_finished, or export_failed if writing
         failed. Images already detected are not detected again. Waits for a
         model still loading.
         """
-        self._export = ExportRun(paths, detection_filter, writer, self._store)
+        self._export = ExportRun(paths, detection_threshold, writer, self._store)
         self._schedule()
 
     def cancel_export(self):

@@ -159,9 +159,6 @@ class _HeadlessExport:
         if warning := export_warning(options, output_dir):
             self._console.warning(warning)
         class_names = self._load_detector(detector_file)
-        if (class_filter := settings.export_detection_class) is not None and class_filter not in class_names:
-            raise ExportError(f"The detection model has no class {class_filter!r}. "
-                              f"Its classes: {', '.join(class_names)}.")
         patterns: list[str] = []
         if classifier_file is not None:
             patterns = self._downloader.classifies(classifier_file)
@@ -309,7 +306,7 @@ class _HeadlessExport:
             self._console.info(f"[{index + 1}/{total}] {file_name}")
 
         self._pipeline.export_progress.connect(progress)
-        self._pipeline.start_export(images, settings.detection_filter(settings.export_detection_class), writer)
+        self._pipeline.start_export(images, settings.detection_threshold(), writer)
         # Ctrl+C cancels the export, which reports what it wrote as a cancelled result
         (outcome,) = self._wait(self._pipeline.export_finished, self._pipeline.export_failed)
         return outcome

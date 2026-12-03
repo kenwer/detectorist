@@ -72,11 +72,8 @@ class ExportController(QObject):
         images = dialog.images()
         options = dialog.options()
         self._settings.save_export_options(options)
-        # A classifier or class set aside for the loaded model is still the choice, but this run goes without it
-        settings_json = self._settings.to_json({
-            Settings.classification_model: request.classifier,
-            Settings.export_detection_class: request.class_filter,
-        })
+        # A classifier set aside for the loaded model is still the choice, but this run goes without it
+        settings_json = self._settings.to_json({Settings.classification_model: request.classifier})
         try:
             writer = ExportWriter(dialog.output_dir(), options,
                                   exposure_correction=self._settings.image_correct_exposure,
@@ -92,7 +89,7 @@ class ExportController(QObject):
         self._progress_dialog.setMinimumDuration(0)
         self._progress_dialog.canceled.connect(self._pipeline.cancel_export)
         self._progress_dialog.show()
-        self._pipeline.start_export(images, self._settings.detection_filter(request.class_filter), writer)
+        self._pipeline.start_export(images, self._settings.detection_threshold(), writer)
         return True
 
     def _on_progress(self, index: int, total: int, file_name: str) -> None:

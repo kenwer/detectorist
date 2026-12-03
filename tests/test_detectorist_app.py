@@ -160,11 +160,9 @@ def process_events_until(condition):
     assert condition(), "waited too long"
 
 
-def test_window_lists_the_model_and_its_classes(window):
+def test_window_lists_the_model(window):
     assert window.windowTitle() == f"Detectorist {__version__}"
     assert window.ui.model_select_combo_box.itemText(0) == "Tiny Detect"
-    classes = window.ui.class_filter_combo_box
-    assert [classes.itemText(i) for i in range(classes.count())] == ["All classes", "Crab", "Fish"]
 
 
 def test_opening_a_folder_lists_its_images_and_shows_the_first(qtbot, window, folder, monkeypatch, settings):
@@ -422,19 +420,6 @@ def test_lowering_the_confidence_reveals_detections_without_a_new_inference(qtbo
     assert detector_factory.created[0].detected == ["a.png"]
 
 
-def test_class_filter_restricts_the_shown_detections(qtbot, window, folder, monkeypatch, detector_factory):
-    make_images(folder, ["a.png"], IMAGE_SIZE)
-    detector_factory.detections_by_file["a.png"] = [FISH, CRAB]
-    window.ui.detection_confidence_slider.setValue(50)
-    open_folder(window, folder, monkeypatch)
-    qtbot.waitUntil(lambda: object_count(window) == "2")
-
-    window.ui.class_filter_combo_box.setCurrentText("Crab")
-
-    assert object_count(window) == "1"
-    assert [band.box for band in bands(window.ui.image_view)] == [CRAB.box]
-
-
 def test_selecting_another_image_shows_its_detections(qtbot, window, folder, monkeypatch, detector_factory):
     make_images(folder, ["a.png", "b.png"], IMAGE_SIZE)
     detector_factory.detections_by_file["a.png"] = [FISH]
@@ -654,7 +639,7 @@ def test_export_writes_crops_csv_and_settings(qtbot, window, folder, monkeypatch
     exported = json.loads((output / SETTINGS_JSON_NAME).read_text())["settings"]
     assert exported["model"]["detection_min_confidence_percent"] == 50
     assert exported["export"] == {"image_files": "crops", "name_prefix": "taxa", "require": "detection",
-                                  "write_csv": True, "detection_class": None}
+                                  "write_csv": True}
 
     kind, title, text, kwargs = toasts[-1]
     assert (kind, title, text) == ("success", "Detectorist", "Exported 1 image, 1 skipped.")
@@ -719,74 +704,6 @@ def test_imported_export_choices_start_the_next_export(qtbot, window, folder, mo
 
     options = OPENED_DIALOGS[-1].options()
     assert (options.image_files, options.name_prefix) == (ImageFiles.WHOLE, NamePrefix.NONE)
-
-
-def test_exports_respect_the_class_filter(qtbot, window, folder, monkeypatch, detector_factory):
-    make_images(folder, ["a.png", "b.png"], IMAGE_SIZE)
-    detector_factory.detections_by_file["a.png"] = [FISH, CRAB]
-    detector_factory.detections_by_file["b.png"] = [FISH]
-    window.ui.detection_confidence_slider.setValue(50)
-    open_folder(window, folder, monkeypatch)
-    qtbot.waitUntil(lambda: object_count(window) == "2")
-    window.ui.class_filter_combo_box.setCurrentText("Crab")
-
-    export(window, require=Require.NONE)
-
-    # Without the filter the higher scoring fish would name both images
-    output = folder / "processed"
-    assert sorted(path.name for path in output.glob("*.png")) == ["Crab_a_crop_1.png", "no-detection_b.png"]
-    assert json.loads((output / SETTINGS_JSON_NAME).read_text())["settings"]["export"]["detection_class"] == "Crab"
-
-
-def test_the_class_filter_is_restored_in_a_new_window(make_window, settings):
-    first = make_window()
-    first.ui.class_filter_combo_box.setCurrentText("Crab")
-    first.close()
-
-    second = make_window()
-
-    assert settings.export_detection_class == "Crab"
-    assert second.ui.class_filter_combo_box.currentText() == "Crab"
-
-
-def test_a_saved_class_filter_the_model_does_not_detect_shows_all_classes(make_window, settings):
-    settings.export_detection_class = "Bee"
-
-    window = make_window()
-
-    assert window.ui.class_filter_combo_box.currentIndex() == 0
-
-
-def test_reset_settings_forgets_a_class_filter_the_model_does_not_detect(make_window, settings, monkeypatch):
-    settings.export_detection_class = "Bee"
-    window = make_window()
-    monkeypatch.setattr(QMessageBox, "question", lambda *args, **kwargs: QMessageBox.StandardButton.Yes)
-
-    window.ui.reset_settings_action.trigger()
-
-    assert settings.export_detection_class is None
-
-
-def test_the_class_filter_returns_with_a_model_that_detects_it(qtbot, bee_model, make_window):
-    window = make_window()
-    select_model(qtbot, window, MODEL_FILENAME, "Fish")
-    window.ui.class_filter_combo_box.setCurrentText("Fish")
-
-    select_model(qtbot, window, bee_model, "Apoidea")
-    assert window.ui.class_filter_combo_box.currentIndex() == 0
-    select_model(qtbot, window, MODEL_FILENAME, "Fish")
-
-    assert window.ui.class_filter_combo_box.currentText() == "Fish"
-
-
-def test_import_settings_selects_the_class_filter(window, qtbot, tmp_path, monkeypatch):
-    source = tmp_path / "import.json"
-    source.write_text(json.dumps({"settings": {"export": {"detection_class": "Crab"}}}))
-    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args, **kwargs: (str(source), ""))
-
-    window.ui.import_settings_action.trigger()
-
-    qtbot.waitUntil(lambda: window.ui.class_filter_combo_box.currentText() == "Crab")
 
 
 def test_cancelling_an_export_stops_it_without_a_success_toast(qtbot, window, folder, monkeypatch, detector_factory, toasts):
@@ -1571,12 +1488,6 @@ def test_results_summary_gives_the_detections_and_classifications_with_their_tim
     assert (window.ui.results_summary_label.text()
             == "Image loaded (150 ms), 2 objects detected (220 ms), 2 of them classified (430 ms).")
 
-    # Only the shown detections are counted, the time stays that of every name of the image
-    window.ui.class_filter_combo_box.setCurrentText("Fish")
-
-    assert (window.ui.results_summary_label.text()
-            == "Image loaded (150 ms), 1 object detected (220 ms), 1 of them classified (430 ms).")
-
 
 def test_results_summary_gives_the_load_time_before_the_detections(qtbot, window, folder, monkeypatch, detector_factory):
     make_images(folder, ["a.png"], IMAGE_SIZE)
@@ -1677,19 +1588,20 @@ def test_hovering_a_result_row_highlights_its_detection_across_a_refresh(qtbot, 
     assert highlighted_boxes(window.ui.image_view) == []
 
 
-def test_a_row_moving_under_a_resting_mouse_highlights_its_detection(qtbot, species_model, window, folder, monkeypatch, detector_factory):
+def test_a_row_leaving_from_under_a_resting_mouse_clears_its_highlight(qtbot, species_model, window, folder, monkeypatch, detector_factory):
+    window.ui.detection_confidence_slider.setValue(50)
     open_with_classifier(qtbot, window, folder, monkeypatch, detector_factory, [CRAB, FISH])
     table = window.ui.results_table
 
-    point = QPointF(table.visualItemRect(table.topLevelItem(0)).center())
+    point = QPointF(table.visualItemRect(table.topLevelItem(1)).center())
     QApplication.sendEvent(table.viewport(), QMouseEvent(QEvent.Type.MouseMove, point, point, Qt.MouseButton.NoButton,
                                                          Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
-    assert highlighted_boxes(window.ui.image_view) == [FISH.box]
-
-    # The Fish row goes, so the Crab row moves up under the mouse
-    window.ui.class_filter_combo_box.setCurrentText("Crab")
-
     assert highlighted_boxes(window.ui.image_view) == [CRAB.box]
+
+    # The Crab row falls below the confidence and goes, leaving no row under the mouse
+    window.ui.detection_confidence_slider.setValue(85)
+
+    assert highlighted_boxes(window.ui.image_view) == []
 
 
 def test_classifier_settings_and_columns_are_set_aside_without_a_classifier(qtbot, species_model, window, folder, monkeypatch, detector_factory):
@@ -1814,7 +1726,7 @@ def select_model(qtbot, window, filename, class_name):
     """Select a detection model and wait until it reported its classes."""
     combo = window.ui.model_select_combo_box
     combo.setCurrentIndex(combo.findData(filename))
-    qtbot.waitUntil(lambda: window.ui.class_filter_combo_box.findText(class_name) >= 0)
+    qtbot.waitUntil(lambda: class_name in window._detector_class_names)
 
 
 def test_classifier_for_other_classes_is_not_offered(species_model, models_dir, make_window):
@@ -2131,18 +2043,6 @@ def test_actions_use_the_platform_shortcuts(window):
     assert window.ui.zoom_fit_action.shortcut().toString() == "Ctrl+0"
 
 
-def test_export_dialog_names_the_class_filter(qtbot, window, folder, monkeypatch, detector_factory):
-    open_two_images(qtbot, window, folder, monkeypatch, detector_factory)
-    export(window, cancel=True)
-    assert OPENED_DIALOGS[-1].ui.class_filter_label.isHidden()
-
-    window.ui.class_filter_combo_box.setCurrentText("Fish")
-    export(window, cancel=True)
-
-    assert not OPENED_DIALOGS[-1].ui.class_filter_label.isHidden()
-    assert OPENED_DIALOGS[-1].ui.class_filter_label.text() == "Only Fish detections (Show filter)"
-
-
 def test_best_classification_needs_a_classifier(species_model, window):
     assert not window.ui.rb_crop_best_classification.isEnabled()
 
@@ -2159,8 +2059,7 @@ def test_the_settings_file_of_an_export_names_only_what_it_used(qtbot, species_m
     window = make_window()
     select_model(qtbot, window, MODEL_FILENAME, "Fish")
     window.ui.classifier_combo_box.setCurrentIndex(1)
-    window.ui.class_filter_combo_box.setCurrentText("Fish")
-    # The bee model sets both aside: it detects no fish
+    # The bee model sets the classifier aside: it detects no fish
     select_model(qtbot, window, bee_model, "Apoidea")
     make_images(folder, ["a.png"], IMAGE_SIZE)
     open_folder(window, folder, monkeypatch)
@@ -2169,9 +2068,8 @@ def test_the_settings_file_of_an_export_names_only_what_it_used(qtbot, species_m
 
     exported = json.loads((folder / "processed" / SETTINGS_JSON_NAME).read_text())["settings"]
     assert exported["model"]["classification_model"] is None
-    assert exported["export"]["detection_class"] is None
-    # Both are still the choice for a model they apply to
-    assert (settings.classification_model, settings.export_detection_class) == (species_model, "Fish")
+    # It is still the choice for a model it applies to
+    assert settings.classification_model == species_model
 
 
 def test_closing_the_window_during_an_export_cancels_it_quietly(qtbot, window, folder, monkeypatch, detector_factory, toasts):

@@ -2,7 +2,10 @@
 
 ## Unreleased
 ### Changed
+- The `Fish Segmentation (Focus-Aware)` and `Apoidea Segmentation (Focus-Aware)` models are now named `Fish Segmentation` and `Apoidea Segmentation`.
 - [Dev] Upgrade dependencies.
+### Removed
+- The `Show` class filter and the `--detection-class` option. Detections of all classes are shown and exported. Settings files that name a class still import.
 
 ## [0.16.0] - 2026-11-30
 ### Added

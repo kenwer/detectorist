@@ -73,17 +73,6 @@ class CropSettings:
     taxon_confidence: float = 0.0  # score a rank needs to count as identified
 
 
-@dataclass(frozen=True)
-class DetectionFilter:
-    """Which of an image's detections an Export keeps: those at or above the threshold, of class_filter if given."""
-    detection_threshold: float
-    class_filter: str | None  # keep only this class, None keeps all
-
-    def keep(self, detections: list[Detection]) -> list[Detection]:
-        return [d for d in detections
-                if d.score >= self.detection_threshold and self.class_filter in (None, d.class_name)]
-
-
 class ImageFiles(StrEnum):
     """Which image files an export writes."""
 

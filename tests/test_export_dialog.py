@@ -25,12 +25,12 @@ PREVIEW_IMAGE = PreviewImage(IMAGES[0], [FISH], 100, 100, {FISH.box: Taxonomy(
 @pytest.fixture
 def make_dialog(qtbot):
     def make(selected=(), has_classifier=True, image_files=ImageFiles.CROPS, name_prefix=NamePrefix.TAXA,
-             class_filter=None, require=Require.NONE, write_csv=True,
+             require=Require.NONE, write_csv=True,
              preview_image=PREVIEW_IMAGE, images=IMAGES, detection_summary="Fish, 50%"):
         options = ExportOptions(CropSettings(CropMode.EACH_OBJECT, 0.0, (1, 1)), image_files=image_files,
                                 name_prefix=name_prefix, has_classifier=has_classifier, require=require,
                                 write_csv=write_csv)
-        request = ExportRequest(images, list(selected), preview_image, class_filter=class_filter,
+        request = ExportRequest(images, list(selected), preview_image,
                                 classifier="classifier.onnx" if has_classifier else None, patterns=[],
                                 crop_summary="Each object, 1:1, 0% padding", detection_summary=detection_summary)
         dialog = ExportDialog(request, options)
@@ -256,13 +256,6 @@ def test_the_image_folder_itself_is_refused_as_output(make_dialog, monkeypatch):
 
     assert not export_button(dialog).isEnabled()
     assert "image folder" in dialog.ui.note_label.text()
-
-
-def test_the_class_filter_is_named_only_when_set(make_dialog):
-    assert make_dialog().ui.class_filter_label.isHidden()
-    dialog = make_dialog(class_filter="Fish")
-    assert not dialog.ui.class_filter_label.isHidden()
-    assert dialog.ui.class_filter_label.text() == "Only Fish detections (Show filter)"
 
 
 def test_preview_shows_an_example_and_the_naming_scheme(make_dialog):

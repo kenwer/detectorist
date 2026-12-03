@@ -167,8 +167,7 @@ def make_window(qtbot, spawned, settings, models_dir, detector_factory, classifi
         qtbot.addWidget(window)
         windows.append(window)
         if wait_for_model:
-            # The class filter holds only "All classes" until a model reports its classes
-            qtbot.waitUntil(lambda: window.ui.class_filter_combo_box.count() > 1)
+            qtbot.waitUntil(lambda: bool(window._detector_class_names))
         return window
 
     yield _make

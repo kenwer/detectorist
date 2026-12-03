@@ -35,7 +35,7 @@
 Detectorist is a desktop application for macOS, Windows and Linux that finds, crops and identifies animals in large sets of photos. It runs the detection, segmentation and species classification models locally on your computer. Models are currently available for fish and Apoidea. The fish classifier covers the species of the Sulawesi area. The application supports various image formats, including JPG, PNG, BMP, 10-bit HEIF, and Sony RAW (.arw) files.
 
 Detectorist is the right tool for you if you:
-- **screen large image sets for the animals you study**, such as the several thousand photos of a dive or a field day. A detection model locates every fish or Apoidea individual, tells sharp from out-of-focus ones, and separates the images with detections from those without.
+- **screen large image sets for the animals you study**, such as the several thousand photos of a dive or a field day. A detection model locates every fish or Apoidea individual and separates the images with detections from those without.
 - **need standardized crops of each detection**, with a fixed aspect ratio and padding, for photo-identification of individuals or as training data for other models.
 - **want to know which species you photographed.** A classifier assigns a family, genus and species to each detection and names it down to the deepest rank that reaches a user-set confidence threshold.
 - **want to analyze the results further**, e.g. in R or Python. Each export can write CSV files with the detections and, with a classifier, the name and score at each rank. A settings file records the models and thresholds used, so the analysis can be reproduced.
@@ -68,7 +68,6 @@ Updates: at every start the app checks for updates. When a newer version is avai
 -   **Species classification:** Names family, genus and species for each detection, each with its own score.
 -   **Species lists:** Restrict a classifier to the species known to occur at a site, with a List fit score that flags objects likely not on the list.
 -   **Adjustable thresholds:** Detection and taxon confidence thresholds can be changed interactively to see the effect on detection and classification in real time.
--   **Class filter:** Restricts the displayed and exported detections to one class, e.g. in-focus individuals only.
 -   **Results table:** Lists the detections of the current image with their class, taxa and scores.
 -   **Cropping:** Various cropping setting (e.g crop of the most centered or best classified species. Padding can be adjusted.
 -   **Export:** Crops or whole images, named after their taxa, their class, or both.
@@ -94,11 +93,10 @@ Updates: at every start the app checks for updates. When a newer version is avai
     - Which image files to write: crops of the detections (`Fish_IMG_0042_crop_1.jpg`, from a RAW image `Fish_IMG_0042_ARW_crop_1.png`), the whole images copied unchanged (`Fish_IMG_0042.jpg`), or none.
     - Whether to write the detections and, with a classifier, the classification as CSV files (the default).
     - What to write image files for: all images, images with detections (the default) or, with a classifier, only detections identified to family. Images left out are still listed in `detectorist-detections.csv`, if written, marked `skipped`.
-    - What the file names start with: the class, the taxa (with a classifier), both, or nothing (`Fish_in-focus_Pomacentridae_Amphiprion_ocellaris_IMG_0042_crop_1.jpg`). Taxa name every rank that reaches the taxon confidence and `unidentified` for the rest (`Pomacentridae_Amphiprion_unidentified_IMG_0042_crop_1.jpg`). Images without detections start with `no-detection_`.
+    - What the file names start with: the class, the taxa (with a classifier), both, or nothing (`Fish_Pomacentridae_Amphiprion_ocellaris_IMG_0042_crop_1.jpg`). Taxa name every rank that reaches the taxon confidence and `unidentified` for the rest (`Pomacentridae_Amphiprion_unidentified_IMG_0042_crop_1.jpg`). Images without detections start with `no-detection_`.
     - The output folder: a `processed` subdirectory of the image folder, or another folder. The original images are never changed.
-    - Only the detections of the class chosen in `Show` are exported, as the dialog notes.
     - Files from an earlier export are overwritten where the names match and kept otherwise. The CSV files are replaced as a whole, so the dialog asks first.
-    - Next to the images go `detectorist-detections.csv` and `detectorist-classification.csv` (with a classifier), unless the CSV files are unchecked, and always `detectorist-settings.json`, which records the settings used, such as models, confidence levels and the Show filter. Import the settings file with `Import Settings...` in the File menu to repeat the export. With the CSV files unchecked, those of an earlier export are kept and may not match the new settings file, as the dialog notes.
+    - Next to the images go `detectorist-detections.csv` and `detectorist-classification.csv` (with a classifier), unless the CSV files are unchecked, and always `detectorist-settings.json`, which records the settings used, such as models and confidence levels. Import the settings file with `Import Settings...` in the File menu to repeat the export. With the CSV files unchecked, those of an earlier export are kept and may not match the new settings file, as the dialog notes.
 
 ### Species lists
 A species list restricts a classifier to the species known to occur at a site. Pick the species with the button next to the classifier choice, and switch the list on or off with the checkbox. Each classifier keeps its own list.
@@ -139,7 +137,7 @@ The table lists the detections shown on the current image, the highest detection
 
 | Column | Meaning |
 | --- | --- |
-| Detected | The class the detection model assigned, e.g. `Fish` or `Fish_out-of-focus`. |
+| Detected | The class the detection model assigned, e.g. `Fish`. |
 | Score | The detection model's confidence in that class, from 0 to 1. The model scores each class separately, and the class with the highest score is the one shown. Only detections reaching `Min. detection conf.` are listed. |
 | Family | The family with the highest score. `Unidentified` if that score is below `Min. taxon conf.`, and `...` while the classifier is still working on the detection. Empty for a class the classifier does not name (see `Classifies` in [Classification models](#classification-models)). |
 | Score | The family score: the summed probability of the family's species. |
@@ -193,7 +191,6 @@ The easiest way is to choose the settings in the window, export once, and repeat
 | `-o`, `--output DIR` | The output folder, created if missing. Defaults to `processed` in the image folder. It must not be the image folder. |
 | `--settings FILE` | Take the settings from a `detectorist-settings.json`, e.g. of an export made in the window. One written by another version of Detectorist is refused if it holds settings this version does not know. |
 | `--detection-model NAME` | The detection model, by its name as the app shows it or its file name. Needed if more than one is installed. |
-| `--detection-class NAME` | Export only the detections of one class of the detection model, as `Show` does, or `all`. |
 | `--classification-model NAME` | The classification model, by name or file name, or `none`. |
 | `--species-list FILE` | Name only the species, genera or families listed in a text file, one per line, as in the species list dialog. `all` ignores the species list of the settings file. |
 | `--min-detection-conf PCT`, `--min-taxon-conf PCT` | `Min. detection conf.` and `Min. taxon conf.` in percent. |
@@ -218,7 +215,7 @@ detectorist export ~/dives/2026-11-04 \
     --settings ~/dives/2026-11-03/processed/detectorist-settings.json
 
 # Crop each fish of a dive that is identified to family
-detectorist export ~/dives/2026-11-03 --detection-model "Fish Segmentation (Focus-Aware)" \
+detectorist export ~/dives/2026-11-03 --detection-model "Fish Segmentation" \
     --classification-model "Fish Species Classification" --require family
 ```
 
@@ -284,15 +281,15 @@ Frequently asked questions can be found at the [FAQ page](FAQ.md).
 
 ## AI model info
 ### Segmentation models
-- **Fish Segmentation (Focus-Aware)** - Locates fish using a transformer-based instance segmentation model with two classes that separate in-focus from out-of-focus fish.
-- **Apoidea Segmentation (Focus-Aware)** - Locates bees, wasps, and related Apoidea species using a transformer-based instance segmentation model with two classes that separate in-focus from out-of-focus individuals.
+- **Fish Segmentation** - Locates fish using a transformer-based instance segmentation model.
+- **Apoidea Segmentation** - Locates bees, wasps, and related Apoidea species using a transformer-based instance segmentation model.
 
 Both models are based on the DETR (DEtection TRansformer) architecture.
 
-| Model | Parameters | Precision | Input size | Class indexing | Classes |
-|---|---|---|---|---|---|
-| **Fish Segmentation (Focus-Aware)** | 32.5 M | FP32 | 504px | 0-indexed | `[0]: 'Fish'`, `[1]: 'Fish_out-of-focus'` |
-| **Apoidea Segmentation (Focus-Aware)** | 32.5 M | FP32 | 504px | 0-indexed | `[0]: 'Apoidea_in-focus'`, `[1]: 'Apoidea_out-of-focus'` |
+| Model | Parameters | Precision | Input size |
+|---|---|---|---|
+| **Fish Segmentation** | 32.5 M | FP32 | 504px |
+| **Apoidea Segmentation** | 32.5 M | FP32 | 504px |
 
 The fish models are trained on underwater photos from University of Tübingen field courses. The Apoidea models are trained on photos from iNaturalist.
 

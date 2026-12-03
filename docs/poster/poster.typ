@@ -76,8 +76,8 @@
 #let use-cases = (
   ("screen large image sets for the animals you study", [
     such as the several thousand photos of a dive or a field day. A detection model locates
-    every fish or Apoidea individual, tells sharp from out-of-focus ones, and separates the
-    images with detections from those without.
+    every fish or Apoidea individual and separates the images with detections from those
+    without.
   ]),
   ("need standardized crops of each detection", [
     with a fixed aspect ratio and padding, for photo-identification of individuals or as

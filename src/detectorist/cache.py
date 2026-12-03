@@ -148,16 +148,14 @@ class ImageResults:
     classification_time_ms: float = 0.0  # summed over the runs that filled names
     failed_boxes: set[Box] = field(default_factory=set[Box])  # boxes the classifier failed on, not retried until asked again
 
-    def unnamed_boxes(self, threshold: float, patterns: Sequence[str], class_filter: str | None = None,
-                      include_failed: bool = False) -> list[Box]:
+    def unnamed_boxes(self, threshold: float, patterns: Sequence[str], *, include_failed: bool = False) -> list[Box]:
         """
         The boxes still to name: detections at or above threshold whose class
-        the classifier names (and is class_filter, if given), highest score
-        first, without a name and, unless include_failed, not failed before.
+        the classifier names, highest score first, without a name and, unless
+        include_failed, not failed before.
         """
         return [d.box for d in detections_to_classify(self.detections, threshold, patterns)
-                if (class_filter is None or d.class_name == class_filter)
-                and d.box not in self.names and (include_failed or d.box not in self.failed_boxes)]
+                if d.box not in self.names and (include_failed or d.box not in self.failed_boxes)]
 
     def add_names(self, names: dict[Box, Taxonomy], classification_time_ms: float) -> None:
         """Keeps what one run of the classifier said, adding its time to the others."""

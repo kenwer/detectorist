@@ -182,22 +182,6 @@ def test_a_model_that_fails_to_load_is_an_error(export, photos, tmp_path, detect
     assert "corrupt model" in printed
 
 
-def test_a_class_the_model_lacks_is_an_error(export, photos, tmp_path):
-    status, printed = export(str(photos), "-o", str(tmp_path / "out"), "--detection-class", "Shark")
-
-    assert status == ExitStatus.ERROR
-    assert "The detection model has no class 'Shark'. Its classes: Crab, Fish." in printed
-
-
-def test_the_class_filter_limits_the_export(export, photos, tmp_path):
-    out = tmp_path / "out"
-
-    export(str(photos), "-o", str(out), "--detection-class", "Crab")
-
-    assert "Crab_c_crop_1.png" in os.listdir(out)
-    assert not any(name.startswith("Fish") for name in os.listdir(out))
-
-
 def test_an_output_that_is_a_file_is_an_error(export, photos, tmp_path):
     (tmp_path / "out").write_text("in the way")
 
