@@ -26,8 +26,6 @@ CLASSIFIER_TASKS = ("classification",)
 # Released before the naming convention. Renaming them would have every user
 # download an unchanged model again, so each stays until its next version.
 LEGACY_FILENAMES = {
-    "fish-focus-036-maxsp500-simp05-seg-transformer-2026-11-25.onnx.gz",
-    "apoidea-focus-042-maxsp1000-simp05-seg-transformer-2026-11-22.onnx.gz",
     "sulawesi-fish-classification-bc2-224-ft-full-fp16-2026-10-17.onnx.gz",
 }
 

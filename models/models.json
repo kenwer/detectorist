@@ -3,30 +3,32 @@
     "name": "Fish Segmentation",
     "size_mb": 115,
     "description": "Locates fish using a transformer-based instance segmentation model.",
-    "url": "https://github.com/kenwer/detectorist/raw/main/models/fish-focus-036-maxsp500-simp05-seg-transformer-2026-11-25.onnx.gz",
-    "release_date": "2026-11-25",
+    "url": "https://github.com/kenwer/detectorist/raw/main/models/fish-segmentation-rfdetr-large-2026-12-13.onnx.gz",
+    "release_date": "2026-12-13",
     "supersedes": [
       "fish-detect-2025-08-01.onnx",
       "fish-detect-2025-09-11.onnx",
       "fish-detect-transformer-2026-02-15.onnx.gz",
       "fish-seg-transormer-2026-02-24.onnx.gz",
       "fish-focus-seg-transformer-2026-09-29.onnx.gz",
-      "fish-focus-036-seg-transformer-2026-10-18.onnx.gz"
+      "fish-focus-036-seg-transformer-2026-10-18.onnx.gz",
+      "fish-focus-036-maxsp500-simp05-seg-transformer-2026-11-25.onnx.gz"
     ]
   },
   {
     "name": "Apoidea Segmentation",
     "size_mb": 115,
     "description": "Locates bees, wasps, and related Apoidea species using a transformer-based instance segmentation model.",
-    "url": "https://github.com/kenwer/detectorist/raw/main/models/apoidea-focus-042-maxsp1000-simp05-seg-transformer-2026-11-22.onnx.gz",
-    "release_date": "2026-11-22",
+    "url": "https://github.com/kenwer/detectorist/raw/main/models/apoidea-segmentation-rfdetr-large-2026-12-07.onnx.gz",
+    "release_date": "2026-12-07",
     "supersedes": [
       "bee-detect-2025-09-10.onnx",
       "apoidea-detect-transformer-2026-02-16.onnx.gz",
       "apoidea-seg-transormer-2026-02-24.onnx.gz",
       "apoidea-focus-seg-transformer-2026-09-17.onnx.gz",
       "apoidea-focus-seg-transformer-2026-10-05.onnx.gz",
-      "apoidea-focus-042-seg-transformer-2026-10-18.onnx.gz"
+      "apoidea-focus-042-seg-transformer-2026-10-18.onnx.gz",
+      "apoidea-focus-042-maxsp1000-simp05-seg-transformer-2026-11-22.onnx.gz"
     ]
   }
 ]
