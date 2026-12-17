@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.17.0] - 2026-12-17
 ### Changed
 - The `Fish Segmentation (Focus-Aware)` and `Apoidea Segmentation (Focus-Aware)` models are now named `Fish Segmentation` and `Apoidea Segmentation`.
 - Updated `Fish Segmentation` and `Apoidea Segmentation` models (now single class).
